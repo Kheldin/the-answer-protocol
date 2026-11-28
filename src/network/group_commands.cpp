@@ -13,6 +13,8 @@ void Server::group(Client &client, Command &command) {
     group_invite(client, command);
   } else if (command.payload.starts_with("JOIN ")) {
     join_group(client, command);
+  } else if (command.payload == "LEAVE") {
+    leave_group(client);
   } else {
     send_unknown_command(client);
   }
@@ -56,7 +58,6 @@ void Server::send_invite(Client &client, Client &target) {
 void Server::group_invite(Client &client, Command &command) {
   static constexpr std::string_view player_not_connected{
       "ERR 206 PLAYER_NOT_CONNECTED\n"};
-  static constexpr std::string_view not_in_group{"ERR 401 NOT_IN_GROUP\n"};
 
   if (client.player.group.empty()) {
     ::send(client.fd, not_in_group.data(), not_in_group.size(),
@@ -102,4 +103,17 @@ void Server::join_group(Client &client, Command &command) {
   logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
 }
 
-// Il faut que remove le joueur du groupe quand il deco
+void Server::leave_group(Client &client) {
+  static constexpr std::string_view ok{"OK\n"};
+
+  if (client.player.group.empty()) {
+    ::send(client.fd, not_in_group.data(), not_in_group.size(),
+           MSG_DONTWAIT | MSG_NOSIGNAL);
+    logger.log(LogLevel::Warning, "Player {}: {}", client.player.username,
+               not_in_group);
+    return;
+  }
+  groups.at(client.player.group).members_fd.erase(client.fd);
+  ::send(client.fd, ok.data(), ok.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, ok);
+}
