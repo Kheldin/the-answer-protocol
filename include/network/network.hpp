@@ -15,6 +15,7 @@
 #define BUFFER_SIZE 22 // 1023 "effective" bytes to keep the 1024th for the \0
 
 constexpr int MAX_CLIENTS_IN_QUEUE{5};
+static constexpr std::string_view not_in_group{"ERR 401 NOT_IN_GROUP\n"};
 
 enum class ConState { Disconnected, Connected, Authenticated, Terminated };
 class Client {
@@ -91,4 +92,5 @@ private:
   int retrieve_fd_by_username(std::string_view username);
   void send_invite(Client &client, Client &target);
   void join_group(Client &client, Command &command);
+  void leave_group(Client &client);
 };
