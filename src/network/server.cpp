@@ -49,6 +49,7 @@ Server::Server() {
   // Assign the Address to the socket.
   if (bind(sockfd, (struct sockaddr *)&server_address,
            sizeof(server_address)) == -1) {
+    close(sockfd);
     throw std::runtime_error("bind() failed.");
   }
   pollfd monitor{};
@@ -312,14 +313,13 @@ int main(void) {
     std::cerr << "sigaction error" << "\n";
     return (EXIT_FAILURE);
   }
-  // try {
-  Server server{};
-  server.start_listening();
-  server.run();
-  return (EXIT_SUCCESS);
-  // } catch (std::exception &e) {
-  //   std::println(std::cerr, "A standard exception was caught, with message:
-  //   {}",
-  //                e.what());
-  // }
+  try {
+    Server server{};
+    server.start_listening();
+    server.run();
+    return (EXIT_SUCCESS);
+  } catch (std::exception &e) {
+    std::println(std::cerr, "A standard exception was caught, with message:{} ",
+                 e.what());
+  }
 }
