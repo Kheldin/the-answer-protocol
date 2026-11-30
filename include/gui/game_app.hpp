@@ -40,6 +40,7 @@ private:
     int _screenHeight{450};
     bool _shouldQuit{false};
     bool _showQuitConfirm{false};
+    bool _showLogs{false};
 
     AssetManager _manager;
     std::unique_ptr<Inventory> _inventory;

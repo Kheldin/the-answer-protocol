@@ -309,15 +309,20 @@ void GameApp::Update(float dt) {
 
     auto sendCb = [this](const std::string& c) { sendNetworkCommand(c); };
 
-    bool canOpenChat = !_miniGames.IsAnyActive() && !_inventory->IsOpen() && !_questLog.IsOpen();
-    std::string chatCmd = _chatBox.Update(canOpenChat);
+    bool canInteractUi = !_miniGames.IsAnyActive() && !_inventory->IsOpen() && !_questLog.IsOpen() && !_world.IsTalking();
+    std::string chatCmd = _chatBox.Update(canInteractUi);
     if (!chatCmd.empty()) sendNetworkCommand(chatCmd);
 
     bool isChatFocused = _chatBox.IsFocused();
-    if (IsKeyPressed(KEY_TAB) && !isChatFocused && canOpenChat) {
-        if (_chatChannel == "GLOBAL") _chatChannel = "ROOM";
-        else if (_chatChannel == "ROOM") _chatChannel = "GROUP";
-        else _chatChannel = "GLOBAL";
+    if (!isChatFocused && canInteractUi) {
+        if (IsKeyPressed(KEY_L)) {
+            _showLogs = !_showLogs;
+        }
+        if (IsKeyPressed(KEY_TAB)) {
+            if (_chatChannel == "GLOBAL") _chatChannel = "ROOM";
+            else if (_chatChannel == "ROOM") _chatChannel = "GROUP";
+            else _chatChannel = "GLOBAL";
+        }
     }
 
     bool canToggleMenu = !_miniGames.IsAnyActive() && !isChatFocused && !_world.IsTalking();
@@ -357,6 +362,10 @@ void GameApp::Update(float dt) {
     }
 
     if (!isChatFocused && !_world.IsTalking() && IsKeyPressed(KEY_ESCAPE)) {
+        if (_showLogs) {
+            _showLogs = false;
+            return;
+        }
         _showQuitConfirm = true;
         return;
     }
@@ -396,14 +405,16 @@ void GameApp::Draw() {
 
     _questLog.DrawTracker(_screenWidth);
     HudRenderer::DrawServerStats(_screenWidth, _roomPlayersCount, _serverPlayersCount, _chatChannel);
-    HudRenderer::DrawServerLogs(_screenWidth, _screenHeight, _serverLogs);
+    if (_showLogs) {
+        HudRenderer::DrawServerLogs(_screenWidth, _screenHeight, _serverLogs, _chatBox.IsOpen());
+    }
     _chatBox.Draw(_screenWidth, _screenHeight);
 
     if (!_activeNpcDialogue.empty()) {
         DrawRectangle(50, _screenHeight - 175, _screenWidth - 100, 95, Fade(DARKBLUE, 0.92f));
         DrawRectangleLines(50, _screenHeight - 175, _screenWidth - 100, 95, GOLD);
-       UiFont::Draw(_activeNpcDialogue.c_str(), 70, _screenHeight - 150, 20, WHITE);
-       UiFont::Draw("[ENTER / ESC] Close", _screenWidth - 260, _screenHeight - 105, 14, LIGHTGRAY);
+        UiFont::Draw(_activeNpcDialogue.c_str(), 70, _screenHeight - 150, 20, WHITE);
+        UiFont::Draw("[ENTER / ESC] Close", _screenWidth - 260, _screenHeight - 105, 14, LIGHTGRAY);
     }
 
     _inventory->Draw(_screenWidth, _screenHeight);
@@ -421,18 +432,18 @@ void GameApp::Draw() {
         DrawRectangleRoundedLinesEx({ panelX, panelY, panelW, panelH }, 0.08f, 8, 2.0f, LIGHTGRAY);
 
         const char* title = "Quitter la partie ?";
-        int titleW = MeasureText(title, 24);
-       UiFont::Draw(title, static_cast<int>(panelX + (panelW - titleW) / 2.0f), static_cast<int>(panelY + 35), 24, WHITE);
+        int titleW = UiFont::Measure(title, 24);
+        UiFont::Draw(title, static_cast<int>(panelX + (panelW - titleW) / 2.0f), static_cast<int>(panelY + 35), 24, WHITE);
 
         Rectangle yesBtn = { panelX + 40.0f,  panelY + panelH - 60.0f, 150.0f, 40.0f };
         Rectangle noBtn  = { panelX + 230.0f, panelY + panelH - 60.0f, 150.0f, 40.0f };
 
         DrawRectangleRec(yesBtn, MAROON);
         DrawRectangleLinesEx(yesBtn, 1.5f, WHITE);
-       UiFont::Draw("OUI [Enter]", static_cast<int>(yesBtn.x + 22), static_cast<int>(yesBtn.y + 10), 18, WHITE);
+        UiFont::Draw("OUI [Enter]", static_cast<int>(yesBtn.x + 22), static_cast<int>(yesBtn.y + 10), 18, WHITE);
 
         DrawRectangleRec(noBtn, DARKGRAY);
         DrawRectangleLinesEx(noBtn, 1.5f, WHITE);
-       UiFont::Draw("NON [Esc]", static_cast<int>(noBtn.x + 30), static_cast<int>(noBtn.y + 10), 18, WHITE);
+        UiFont::Draw("NON [Esc]", static_cast<int>(noBtn.x + 30), static_cast<int>(noBtn.y + 10), 18, WHITE);
     }
 }

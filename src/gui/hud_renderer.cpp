@@ -31,21 +31,22 @@ void HudRenderer::DrawPlayerHud(const Player& player) {
 }
 
 void HudRenderer::DrawControlsBox(int screenHeight) {
-    const int boxW = 270;
-    const int boxH = 165;
+    const int boxW = 275;
+    const int boxH = 195;
     const int boxX = 20;
     const int boxY = screenHeight - boxH - 20;
 
-    DrawRectangleRounded({ (float)boxX, (float)boxY, (float)boxW, (float)boxH }, 0.15f, 8, Fade(BLACK, 0.75f));
-    DrawRectangleRoundedLinesEx({ (float)boxX, (float)boxY, (float)boxW, (float)boxH }, 0.15f, 8, 1.5f, Fade(WHITE, 0.4f));
+    DrawRectangleRounded({ static_cast<float>(boxX), static_cast<float>(boxY), static_cast<float>(boxW), static_cast<float>(boxH) }, 0.15f, 8, Fade(BLACK, 0.75f));
+    DrawRectangleRoundedLinesEx({ static_cast<float>(boxX), static_cast<float>(boxY), static_cast<float>(boxW), static_cast<float>(boxH) }, 0.15f, 8, 1.5f, Fade(WHITE, 0.4f));
 
     UiFont::Draw("CONTROLS", boxX + 15, boxY + 10, 18, YELLOW);
-    UiFont::Draw("[Arrows]  Move", boxX + 15, boxY + 36, 16, LIGHTGRAY);
-    UiFont::Draw("[E/Enter] Interact", boxX + 15, boxY + 58, 16, LIGHTGRAY);
-    UiFont::Draw("[I]       Inventory", boxX + 15, boxY + 80, 16, LIGHTGRAY);
-    UiFont::Draw("[Q]       Quests / Tasks", boxX + 15, boxY + 102, 16, LIGHTGRAY);
-    UiFont::Draw("[T]       Chat / Whisper", boxX + 15, boxY + 124, 16, LIGHTGRAY);
-    UiFont::Draw("[ESC]     Close / Quit", boxX + 15, boxY + 144, 16, LIGHTGRAY);
+    UiFont::Draw("[Arrows]  Move", boxX + 15, boxY + 38, 16, LIGHTGRAY);
+    UiFont::Draw("[E/Enter] Interact", boxX + 15, boxY + 60, 16, LIGHTGRAY);
+    UiFont::Draw("[I]       Inventory", boxX + 15, boxY + 82, 16, LIGHTGRAY);
+    UiFont::Draw("[Q]       Quests / Tasks", boxX + 15, boxY + 104, 16, LIGHTGRAY);
+    UiFont::Draw("[T]       Chat", boxX + 15, boxY + 126, 16, LIGHTGRAY);
+    UiFont::Draw("[L]       Server Logs", boxX + 15, boxY + 148, 16, LIGHTGRAY);
+    UiFont::Draw("[ESC]     Close / Quit", boxX + 15, boxY + 170, 16, LIGHTGRAY);
 }
 
 void HudRenderer::DrawLowEnergyWarning(int screenWidth, float timer) {
@@ -83,15 +84,15 @@ void HudRenderer::DrawServerStats(int screenWidth, int roomPlayersCount, int ser
     UiFont::Draw(TextFormat("CHAT CHANNEL: [%s] (Tab to switch)", activeChannel.c_str()), x + 14, y + 32, 14, GOLD);
 }
 
-void HudRenderer::DrawServerLogs(int screenWidth, int screenHeight, const std::deque<std::string>& logs) {
-    const int w = 440;
+void HudRenderer::DrawServerLogs(int screenWidth, int screenHeight, const std::deque<std::string>& logs, bool isChatOpen) {
+    const int w = 460;
     const int h = 165;
-    const int x = screenWidth - w - 25;
-    const int y = screenHeight - h - 20;
+    const int x = screenWidth - w - 20;
+    const int y = isChatOpen ? (screenHeight - h - 245) : (screenHeight - h - 20);
 
-    DrawRectangleRounded({ (float)x, (float)y, (float)w, (float)h }, 0.08f, 6, Fade(BLACK, 0.78f));
-    DrawRectangleRoundedLinesEx({ (float)x, (float)y, (float)w, (float)h }, 0.08f, 6, 1.5f, GRAY);
-    UiFont::Draw("SERVER LOGS (Protocol)", x + 12, y + 8, 15, SKYBLUE);
+    DrawRectangleRounded({ static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), static_cast<float>(h) }, 0.08f, 6, Fade(BLACK, 0.78f));
+    DrawRectangleRoundedLinesEx({ static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), static_cast<float>(h) }, 0.08f, 6, 1.5f, GRAY);
+    UiFont::Draw("SERVER LOGS [L]", x + 12, y + 8, 15, SKYBLUE);
 
     int lineY = y + 30;
     for (const auto& entry : logs) {
