@@ -63,4 +63,21 @@ void AssetManager::UnloadAll()
     for (const auto& [name, texture] : lockerroom_textures) UnloadTexture(texture);
     for (const auto& [name, texture] : muscu_textures) UnloadTexture(texture);
     for (const auto& [name, texture] : cardio_textures) UnloadTexture(texture);
+    for (const auto& [name, texture] : poolTexture) UnloadTexture(texture);
+    for (const auto& [name, texture] : climbingTexture) UnloadTexture(texture);
+    for (const auto& [name, texture] : saunaTexture) UnloadTexture(texture);
+    for (const auto& [name, texture] : masageTexture) UnloadTexture(texture);
+
+    UnloadTexture(shop_texture);
+    UnloadTexture(fightTexture);
+    UnloadTexture(left_fightTexture);
+    UnloadTexture(right_fightTexture);
+    UnloadTexture(benchPositionsTexture);
+    UnloadTexture(sprintPositionsTexture);
+    UnloadTexture(squatsPositionsTexture);
+    UnloadTexture(buttonsTexture);
+    UnloadTexture(wheyTexture);
+    UnloadTexture(creatineTexture);
+    UnloadTexture(testoTexture);
+    UnloadTexture(supplementsTexture);
 }

@@ -30,6 +30,9 @@ public:
     void Update(float dt, Player& player, Inventory& inventory, QuestLog& questLog, AssetManager& manager, const CommandCallback& sendCmd);
     void Draw(int screenWidth, int screenHeight, const Player& player) const;
 
+    static constexpr int EXERCISE_ENERGY_COST = 25;
+    static constexpr int FIGHT_ENERGY_COST = 20;
+
 private:
     enum class FightState { PLAYER_WAIT, PLAYER_QTE, PLAYER_ATTACK, NPC_WAIT, NPC_ATTACK, END };
 
@@ -52,7 +55,6 @@ private:
     float _exerciseDuration{0.0f};
     float _exerciseSwap{0.0f};
     int _exerciseFrame{0};
-    static constexpr int EXERCISE_ENERGY_COST = 25;
 
     // Fight QTE
     Texture2D _fightBgTex{};

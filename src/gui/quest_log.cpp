@@ -2,13 +2,12 @@
 
 QuestLog::QuestLog() {
     AddQuest(Quest("register_gym", "0. Gym Registration", "Talk to the receptionist at the front desk\nto register at the gym.", 1, QuestStatus::IN_PROGRESS));
-
     AddQuest(Quest("protein_up", "1. Fuel the Machine", "Buy Whey Protein or Creatine\nfrom the reception shop.", 1, QuestStatus::AVAILABLE));
     AddQuest(Quest("use_bench", "2. Chest Pump", "Use the bench press machine\nin the Muscu room.", 1, QuestStatus::AVAILABLE));
     AddQuest(Quest("use_press", "3. Leg Day", "Use the leg press machine\nin the Muscu room.", 1, QuestStatus::AVAILABLE));
-    AddQuest(Quest("use_treadmill", "5. Endurance Run", "Use the treadmill\nin the Cardio room.", 1, QuestStatus::AVAILABLE));
-    AddQuest(Quest("take_shower", "6. Post-Workout Shower", "Take a shower in the Locker Room\nto recover energy.", 1, QuestStatus::AVAILABLE));
-    AddQuest(Quest("heavy_weight", "7. Iron Challenger", "Defeat the sparring partner\nin the Muscu room.", 1, QuestStatus::AVAILABLE));
+    AddQuest(Quest("use_treadmill", "4. Endurance Run", "Use the treadmill\nin the Cardio room.", 1, QuestStatus::AVAILABLE));
+    AddQuest(Quest("take_shower", "5. Post-Workout Shower", "Take a shower in the Locker Room\nto recover energy.", 1, QuestStatus::AVAILABLE));
+    AddQuest(Quest("heavy_weight", "6. Iron Challenger", "Defeat the sparring partner\nin the Muscu room.", 1, QuestStatus::AVAILABLE));
 
     _trackedIndex = 0;
     _selectedIndex = 0;
@@ -48,7 +47,7 @@ bool QuestLog::AdvanceQuest(const std::string& id, int amount) {
     return false;
 }
 
-std::string QuestLog::Update(Vector2 mousePos) {
+std::string QuestLog::Update(Vector2 mousePos, int screenWidth, int screenHeight) {
     if (!_isOpen) return "";
 
     if (IsKeyPressed(KEY_ESCAPE)) {
@@ -58,12 +57,12 @@ std::string QuestLog::Update(Vector2 mousePos) {
 
     const float panelW = 820.0f;
     const float panelH = 580.0f;
-    const float panelX = (1920.0f - panelW) / 2.0f;
-    const float panelY = (1080.0f - panelH) / 2.0f;
+    const float panelX = (static_cast<float>(screenWidth) - panelW) / 2.0f;
+    const float panelY = (static_cast<float>(screenHeight) - panelH) / 2.0f;
 
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         for (size_t i = 0; i < _quests.size(); ++i) {
-            if (_quests[i].getStatus() == QuestStatus::AVAILABLE) continue; // Verrouillée : non cliquable
+            if (_quests[i].getStatus() == QuestStatus::AVAILABLE) continue;
 
             Rectangle rowRec = { panelX + 30.0f, panelY + 75.0f + i * 58.0f, 320.0f, 50.0f };
             if (CheckCollisionPointRec(mousePos, rowRec)) {

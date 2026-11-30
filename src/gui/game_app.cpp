@@ -14,6 +14,7 @@ bool GameApp::Init(const std::string& ip, int port, const std::string& username)
 
     SetConfigFlags(FLAG_WINDOW_TOPMOST | FLAG_WINDOW_UNDECORATED);
     InitWindow(_screenWidth, _screenHeight, "TAP - Gym Adventure");
+    SetExitKey(KEY_NULL);
 
     int monitor = GetCurrentMonitor();
     _screenWidth = GetMonitorWidth(monitor);
@@ -31,6 +32,15 @@ bool GameApp::Init(const std::string& ip, int port, const std::string& username)
     _cli->sendToServer("LOOK");
     _chatBox.AddSystemMessage("Connecte au serveur " + ip + ":" + std::to_string(port));
     return true;
+}
+
+void GameApp::Shutdown() {
+    if (_cli && _cli->isConnected()) {
+        _cli->sendToServer("QUIT");
+    }
+    _cli.reset();
+    _manager.UnloadAll();
+    CloseWindow();
 }
 
 void GameApp::sendNetworkCommand(const std::string& cmd) {
@@ -70,7 +80,22 @@ void GameApp::pollServerMessages() {
 
     std::string line;
     while (_cli->popReceivedMessage(line)) {
-        if (line.rfind("OK ", 0) == 0) {
+        std::istringstream iss(line);
+        std::string tag;
+        iss >> tag;
+
+        if (tag == "PLAYER") {
+            std::string user, roomStr;
+            float x = 0.0f, y = 0.0f;
+            if (iss >> user >> roomStr >> x >> y && user != _player.getName()) {
+                upsertRemotePlayer(user, parseProtocolRoom(roomStr), { x, y });
+            }
+        } else if (tag == "QUIT") {
+            std::string user;
+            if (iss >> user) {
+                removeRemotePlayer(user);
+            }
+        } else if (line.rfind("OK ", 0) == 0) {
             _chatBox.AddSystemMessage(line.substr(3));
         } else if (line.rfind("ERR ", 0) == 0) {
             _chatBox.AddSystemMessage("Erreur serveur : " + line);
@@ -135,6 +160,32 @@ void GameApp::Update(float dt) {
 
     if (_lowEnergyTimer > 0.0f) _lowEnergyTimer -= dt;
 
+    // 1. Gestion de la modale de confirmation de sortie
+    if (_showQuitConfirm) {
+        if (IsKeyPressed(KEY_ESCAPE)) {
+            _showQuitConfirm = false;
+            return;
+        }
+
+        const float panelW = 420.0f;
+        const float panelH = 180.0f;
+        const float panelX = (static_cast<float>(_screenWidth) - panelW) / 2.0f;
+        const float panelY = (static_cast<float>(_screenHeight) - panelH) / 2.0f;
+
+        Rectangle yesBtn = { panelX + 40.0f,  panelY + panelH - 60.0f, 150.0f, 40.0f };
+        Rectangle noBtn  = { panelX + 230.0f, panelY + panelH - 60.0f, 150.0f, 40.0f };
+
+        if (IsKeyPressed(KEY_ENTER) || (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(GetMousePosition(), yesBtn))) {
+            _shouldQuit = true;
+            return;
+        }
+        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(GetMousePosition(), noBtn)) {
+            _showQuitConfirm = false;
+            return;
+        }
+        return;
+    }
+
     auto sendCb = [this](const std::string& c) { sendNetworkCommand(c); };
 
     bool canOpenChat = !_miniGames.IsAnyActive() && !_inventory->IsOpen() && !_questLog.IsOpen();
@@ -142,17 +193,23 @@ void GameApp::Update(float dt) {
     if (!chatCmd.empty()) sendNetworkCommand(chatCmd);
 
     bool isChatFocused = _chatBox.IsFocused();
-    bool canOpenMenu = !canOpenChat ? false : (!isChatFocused && !_world.IsTalking());
+    bool canToggleMenu = !_miniGames.IsAnyActive() && !isChatFocused && !_world.IsTalking();
 
-    if (canOpenMenu && !_questLog.IsOpen() && IsKeyPressed(KEY_I)) _inventory->Toggle();
-    if (canOpenMenu && !_inventory->IsOpen() && IsKeyPressed(KEY_Q)) _questLog.Toggle();
+    if (canToggleMenu && !_questLog.IsOpen() && IsKeyPressed(KEY_I)) _inventory->Toggle();
+    if (canToggleMenu && !_inventory->IsOpen() && IsKeyPressed(KEY_Q)) _questLog.Toggle();
 
     if (_inventory->IsOpen()) {
-        std::string cmd = _inventory->Update(GetMousePosition(), _player.energyRef(), _player.bonusDamageRef());
-        if (_player.getEnergy() > _player.getMaxEnergy()) _player.energyRef() = _player.getMaxEnergy();
-
+        std::string cmd = _inventory->Update(
+            GetMousePosition(),
+            _screenWidth,
+            _screenHeight,
+            _player.energyRef(),
+            _player.getMaxEnergy()
+        );
         if (!cmd.empty()) {
-            if (cmd.rfind("drop ", 0) == 0) {
+            if (cmd.rfind("use ", 0) == 0) {
+                _lowEnergyTimer = 0.0f;
+            } else if (cmd.rfind("drop ", 0) == 0) {
                 Vector2 pPos = _world.GetPlayerPos();
                 spawnDroppedItem(cmd.substr(5), _world.GetCurrentRoom(), { pPos.x + 20.0f, pPos.y + 130.0f });
             }
@@ -162,13 +219,19 @@ void GameApp::Update(float dt) {
     }
 
     if (_questLog.IsOpen()) {
-        std::string qCmd = _questLog.Update(GetMousePosition());
+        std::string qCmd = _questLog.Update(GetMousePosition(), _screenWidth, _screenHeight);
         if (!qCmd.empty()) sendNetworkCommand(qCmd);
         return;
     }
 
     if (_miniGames.IsAnyActive()) {
         _miniGames.Update(dt, _player, *_inventory, _questLog, _manager, sendCb);
+        return;
+    }
+
+    // 2. Ouverture de la confirmation de sortie si rien n'est actif
+    if (!isChatFocused && !_world.IsTalking() && IsKeyPressed(KEY_ESCAPE)) {
+        _showQuitConfirm = true;
         return;
     }
 
@@ -189,9 +252,18 @@ void GameApp::Draw() {
         }
     }
 
-    HudRenderer::DrawRemotePlayers(_otherPlayers, currentRoom, _manager.getPlayerTextures().at("guy_front"), _world.GetPlayerScale());
+    const auto& pTextures = _manager.getPlayerTextures();
+    auto it = pTextures.find("guy_front");
+    if (it != pTextures.end() && !_miniGames.IsAnyActive()) {
+        HudRenderer::DrawRemotePlayers(_otherPlayers, currentRoom, it->second, _world.GetPlayerScale());
+    }
 
     _miniGames.Draw(_screenWidth, _screenHeight, _player);
+
+    // N'affiche plus le joueur pendant le fight / les exercices / le shop
+    if (!_miniGames.IsAnyActive()) {
+        _world.DrawPlayerAndDialogs(_screenWidth, _screenHeight, _miniGames.IsExercising(), true);
+    }
 
     HudRenderer::DrawLowEnergyWarning(_screenWidth, _lowEnergyTimer);
     HudRenderer::DrawPlayerHud(_player);
@@ -201,14 +273,32 @@ void GameApp::Draw() {
     _chatBox.Draw(_screenWidth, _screenHeight);
     _inventory->Draw(_screenWidth, _screenHeight);
     _questLog.DrawJournal(_screenWidth, _screenHeight);
-    _world.DrawPlayerAndDialogs(_screenWidth, _screenHeight, _miniGames.IsExercising(), !_miniGames.IsAnyActive());
-}
 
-void GameApp::Shutdown() {
-    if (_cli && _cli->isConnected()) {
-        _cli->sendToServer("QUIT");
+    // Modale de confirmation de sortie au premier plan
+    if (_showQuitConfirm) {
+        DrawRectangle(0, 0, _screenWidth, _screenHeight, Fade(BLACK, 0.65f));
+
+        const float panelW = 420.0f;
+        const float panelH = 180.0f;
+        const float panelX = (_screenWidth - panelW) / 2.0f;
+        const float panelY = (_screenHeight - panelH) / 2.0f;
+
+        DrawRectangleRounded({ panelX, panelY, panelW, panelH }, 0.08f, 8, { 30, 32, 40, 250 });
+        DrawRectangleRoundedLinesEx({ panelX, panelY, panelW, panelH }, 0.08f, 8, 2.0f, LIGHTGRAY);
+
+        const char* title = "Quitter la partie ?";
+        int titleW = MeasureText(title, 24);
+        DrawText(title, static_cast<int>(panelX + (panelW - titleW) / 2.0f), static_cast<int>(panelY + 35), 24, WHITE);
+
+        Rectangle yesBtn = { panelX + 40.0f,  panelY + panelH - 60.0f, 150.0f, 40.0f };
+        Rectangle noBtn  = { panelX + 230.0f, panelY + panelH - 60.0f, 150.0f, 40.0f };
+
+        DrawRectangleRec(yesBtn, MAROON);
+        DrawRectangleLinesEx(yesBtn, 1.5f, WHITE);
+        DrawText("OUI [Enter]", static_cast<int>(yesBtn.x + 22), static_cast<int>(yesBtn.y + 10), 18, WHITE);
+
+        DrawRectangleRec(noBtn, DARKGRAY);
+        DrawRectangleLinesEx(noBtn, 1.5f, WHITE);
+        DrawText("NON [Esc]", static_cast<int>(noBtn.x + 30), static_cast<int>(noBtn.y + 10), 18, WHITE);
     }
-    _cli.reset();
-    _manager.UnloadAll();
-    CloseWindow();
 }

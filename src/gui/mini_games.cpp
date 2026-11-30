@@ -18,7 +18,7 @@ void MiniGames::Init(AssetManager& manager) {
 }
 
 bool MiniGames::TryStartExercise(ExerciseType type, const std::string& questId, Player& player) {
-    if (!player.hasEnergy(EXERCISE_ENERGY_COST)) return false;
+    if (IsAnyActive() || !player.hasEnergy(EXERCISE_ENERGY_COST)) return false;
 
     player.consumeEnergy(EXERCISE_ENERGY_COST);
     _activeExercise = type;
@@ -30,8 +30,9 @@ bool MiniGames::TryStartExercise(ExerciseType type, const std::string& questId, 
 }
 
 bool MiniGames::TryStartFight(Player& player) {
-    if (!player.hasEnergy(20)) return false;
+    if (IsAnyActive() || !player.hasEnergy(20)) return false;
 
+    player.consumeEnergy(20);
     _isFighting = true;
     _npcEnergy = 100;
     _fState = FightState::PLAYER_WAIT;
@@ -88,10 +89,11 @@ void MiniGames::Update(float dt, Player& player, Inventory& inventory, QuestLog&
         }
 
         if (_exerciseDuration >= 6.0f) {
-            if (questLog.AdvanceQuest(_pendingQuestId, 1)) {
+            if (!_pendingQuestId.empty() && questLog.AdvanceQuest(_pendingQuestId, 1)) {
                 sendCmd("quest complete " + _pendingQuestId);
             }
             player.addXp(50);
+            _exerciseDuration = 0.0f;
             _activeExercise = ExerciseType::NONE;
             _pendingQuestId.clear();
         }
@@ -159,6 +161,7 @@ void MiniGames::Update(float dt, Player& player, Inventory& inventory, QuestLog&
                 _fightTimer -= dt;
                 _pFrame = 3; _nFrame = 2;
                 if (_fightTimer <= 0.0f) {
+                    player.consumeEnergy(15);
                     if (!player.hasEnergy(1)) _fState = FightState::END;
                     else { _fightTimer = 1.0f; _fState = FightState::PLAYER_WAIT; }
                 }

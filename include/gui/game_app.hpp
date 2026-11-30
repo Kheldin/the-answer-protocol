@@ -27,12 +27,16 @@ public:
     void removeRemotePlayer(const std::string& username);
     ChatBox& getChatBox() { return _chatBox; }
 
+    bool ShouldQuit() const { return _shouldQuit; }
+
 private:
     void pollServerMessages();
     static Rooms parseProtocolRoom(const std::string& roomName);
 
     int _screenWidth{800};
     int _screenHeight{450};
+    bool _shouldQuit = false;
+    bool _showQuitConfirm = false;
 
     AssetManager _manager;
     std::unique_ptr<Inventory> _inventory;
