@@ -1,4 +1,5 @@
 #include "gui/world_controller.hpp"
+#include "gui/ui_font.hpp"
 
 void WorldController::Init(AssetManager& manager, int screenWidth, int screenHeight) {
     _playerTextures = manager.getPlayerTextures();

@@ -1,4 +1,5 @@
 #include "gui/quest_log.hpp"
+#include "gui/ui_font.hpp"
 
 QuestLog::QuestLog() {
     AddQuest(Quest("register_gym", "0. Gym Registration", "Talk to the receptionist at the front desk\nto register at the gym.", 1, QuestStatus::IN_PROGRESS));
@@ -87,7 +88,7 @@ void QuestLog::DrawJournal(int screenWidth, int screenHeight) const {
 
     DrawRectangleRounded({ panelX, panelY, panelW, panelH }, 0.04f, 8, { 28, 30, 38, 245 });
     DrawRectangleRoundedLinesEx({ panelX, panelY, panelW, panelH }, 0.04f, 8, 2.0f, LIGHTGRAY);
-    DrawText("QUEST LOG [Q / ESC]", static_cast<int>(panelX + 30), static_cast<int>(panelY + 22), 24, WHITE);
+    UiFont::Draw("QUEST LOG [Q / ESC]", static_cast<int>(panelX + 30), static_cast<int>(panelY + 22), 24, WHITE);
 
     for (size_t i = 0; i < _quests.size(); ++i) {
         const Quest& q = _quests[i];
@@ -101,11 +102,11 @@ void QuestLog::DrawJournal(int screenWidth, int screenHeight) const {
         DrawRectangleLinesEx(rowRec, isSelected ? 2.5f : 1.0f, isSelected ? YELLOW : (isLocked ? DARKGRAY : GRAY));
 
         if (isLocked) {
-            DrawText("??? (Locked)", static_cast<int>(rowRec.x + 12), static_cast<int>(rowRec.y + 16), 18, DARKGRAY);
+            UiFont::Draw("??? (Locked)", static_cast<int>(rowRec.x + 12), static_cast<int>(rowRec.y + 16), 18, DARKGRAY);
         } else {
             Color titleColor = (q.getStatus() == QuestStatus::COMPLETED) ? GREEN : WHITE;
             std::string label = (isTracked ? "> " : "") + q.getTitle();
-            DrawText(label.c_str(), static_cast<int>(rowRec.x + 12), static_cast<int>(rowRec.y + 16), 18, titleColor);
+            UiFont::Draw(label.c_str(), static_cast<int>(rowRec.x + 12), static_cast<int>(rowRec.y + 16), 18, titleColor);
         }
     }
 
@@ -117,15 +118,15 @@ void QuestLog::DrawJournal(int screenWidth, int screenHeight) const {
         if (selected.getStatus() != QuestStatus::AVAILABLE) {
             float detailX = panelX + 390.0f;
 
-            DrawText(selected.getTitle().c_str(), static_cast<int>(detailX), static_cast<int>(panelY + 85), 24, YELLOW);
+            UiFont::Draw(selected.getTitle().c_str(), static_cast<int>(detailX), static_cast<int>(panelY + 85), 24, YELLOW);
 
             const char* statusText = (selected.getStatus() == QuestStatus::COMPLETED) ? "COMPLETED" : "IN PROGRESS";
             Color statusColor = (selected.getStatus() == QuestStatus::COMPLETED) ? GREEN : ORANGE;
-            DrawText(statusText, static_cast<int>(detailX), static_cast<int>(panelY + 120), 16, statusColor);
+            UiFont::Draw(statusText, static_cast<int>(detailX), static_cast<int>(panelY + 120), 16, statusColor);
 
-            DrawText(selected.getDescription().c_str(), static_cast<int>(detailX), static_cast<int>(panelY + 160), 18, RAYWHITE);
+            UiFont::Draw(selected.getDescription().c_str(), static_cast<int>(detailX), static_cast<int>(panelY + 160), 18, RAYWHITE);
 
-            DrawText(TextFormat("Progress: %d / %d", selected.getCurrentProgress(), selected.getTargetProgress()),
+            UiFont::Draw(TextFormat("Progress: %d / %d", selected.getCurrentProgress(), selected.getTargetProgress()),
                      static_cast<int>(detailX), static_cast<int>(panelY + 320), 20, WHITE);
         }
     }
@@ -145,13 +146,13 @@ void QuestLog::DrawTracker(int screenWidth) const {
     DrawRectangleRounded({ boxX, boxY, boxW, boxH }, 0.1f, 6, Fade(BLACK, 0.65f));
     DrawRectangleRoundedLinesEx({ boxX, boxY, boxW, boxH }, 0.1f, 6, 1.5f, q.isCompleted() ? GREEN : GOLD);
 
-    DrawText("CURRENT TASK [Q]", static_cast<int>(boxX + 15), static_cast<int>(boxY + 10), 14, GOLD);
-    DrawText(q.getTitle().c_str(), static_cast<int>(boxX + 15), static_cast<int>(boxY + 32), 18, WHITE);
+    UiFont::Draw("CURRENT TASK [Q]", static_cast<int>(boxX + 15), static_cast<int>(boxY + 10), 14, GOLD);
+    UiFont::Draw(q.getTitle().c_str(), static_cast<int>(boxX + 15), static_cast<int>(boxY + 32), 18, WHITE);
 
     if (q.isCompleted()) {
-        DrawText("All tasks completed!", static_cast<int>(boxX + 15), static_cast<int>(boxY + 60), 16, GREEN);
+        UiFont::Draw("All tasks completed!", static_cast<int>(boxX + 15), static_cast<int>(boxY + 60), 16, GREEN);
     } else {
-        DrawText(TextFormat("Progress: %d / %d", q.getCurrentProgress(), q.getTargetProgress()),
+        UiFont::Draw(TextFormat("Progress: %d / %d", q.getCurrentProgress(), q.getTargetProgress()),
                  static_cast<int>(boxX + 15), static_cast<int>(boxY + 60), 16, LIGHTGRAY);
     }
 }
