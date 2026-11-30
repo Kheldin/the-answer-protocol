@@ -40,10 +40,10 @@ run-server: $(SERVER_NAME)
 	# ./$(SERVER_NAME)
 	valgrind -s --leak-check=full --show-leak-kinds=all --track-fds=yes ./$(SERVER_NAME) 
 
-run-cli: $(CLI_NAME)
+run-client: $(CLI_NAME)
 	./$(CLI_NAME)
 
-run-gui: $(GUI_NAME)
+run-client-gui: $(GUI_NAME)
 	./$(GUI_NAME)
 
 clean:
