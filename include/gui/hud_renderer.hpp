@@ -2,9 +2,9 @@
 #include "raylib.h"
 #include "player.hpp"
 #include "gui/game_types.hpp"
-#include <vector>
-#include <string>
 #include <deque>
+#include <string>
+#include <vector>
 
 class HudRenderer {
 public:
@@ -14,5 +14,5 @@ public:
     static void DrawRemotePlayers(const std::vector<RemotePlayer>& players, Rooms currentRoom, Texture2D tex, float scale);
 
     static void DrawServerStats(int screenWidth, int roomPlayersCount, int serverPlayersCount, const std::string& activeChannel);
-    static void DrawServerLogs(int screenWidth, int screenHeight, const std::deque<std::string>& logs);
+    static void DrawServerLogs(int screenWidth, int screenHeight, const std::deque<std::string>& logs, bool isChatOpen);
 };
