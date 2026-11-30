@@ -7,7 +7,7 @@ void HudRenderer::DrawPlayerHud(const Player& player) {
     const int hudH = 115;
 
     DrawRectangleRounded({ (float)hudX, (float)hudY, (float)hudW, (float)hudH }, 0.15f, 8, Fade(BLACK, 0.75f));
-    DrawRectangleRoundedLines({ (float)hudX, (float)hudY, (float)hudW, (float)hudH }, 0.15f, 8, Fade(WHITE, 0.4f));
+    DrawRectangleRoundedLinesEx({ (float)hudX, (float)hudY, (float)hudW, (float)hudH }, 0.15f, 8, 1.5f, Fade(WHITE, 0.4f));
 
     DrawText(player.getName().c_str(), hudX + 15, hudY + 12, 22, WHITE);
     const char* lvlText = TextFormat("LVL %d", player.getLevel());
@@ -36,7 +36,7 @@ void HudRenderer::DrawControlsBox(int screenHeight) {
     const int boxY = screenHeight - boxH - 20;
 
     DrawRectangleRounded({ (float)boxX, (float)boxY, (float)boxW, (float)boxH }, 0.15f, 8, Fade(BLACK, 0.75f));
-    DrawRectangleRoundedLines({ (float)boxX, (float)boxY, (float)boxW, (float)boxH }, 0.15f, 8, Fade(WHITE, 0.4f));
+    DrawRectangleRoundedLinesEx({ (float)boxX, (float)boxY, (float)boxW, (float)boxH }, 0.15f, 8, 1.5f, Fade(WHITE, 0.4f));
 
     DrawText("CONTROLS", boxX + 15, boxY + 10, 18, YELLOW);
     DrawText("[Arrows]  Move", boxX + 15, boxY + 36, 16, LIGHTGRAY);
@@ -44,12 +44,12 @@ void HudRenderer::DrawControlsBox(int screenHeight) {
     DrawText("[I]       Inventory", boxX + 15, boxY + 80, 16, LIGHTGRAY);
     DrawText("[Q]       Quests / Tasks", boxX + 15, boxY + 102, 16, LIGHTGRAY);
     DrawText("[T]       Chat / Whisper", boxX + 15, boxY + 124, 16, LIGHTGRAY);
-    DrawText("[ESC]     Close Menu", boxX + 15, boxY + 144, 16, LIGHTGRAY);
+    DrawText("[ESC]     Close / Quit", boxX + 15, boxY + 144, 16, LIGHTGRAY);
 }
 
 void HudRenderer::DrawLowEnergyWarning(int screenWidth, float timer) {
     if (timer <= 0.0f) return;
-    const char* warn = "You need recovery. No more energy.";
+    const char* warn = "Not enough energy! Take a shower or use a supplement.";
     int wText = MeasureText(warn, 22);
     DrawRectangle(screenWidth / 2 - wText / 2 - 15, 150, wText + 30, 40, Fade(RED, 0.85f));
     DrawText(warn, screenWidth / 2 - wText / 2, 160, 22, WHITE);
@@ -66,5 +66,36 @@ void HudRenderer::DrawRemotePlayers(const std::vector<RemotePlayer>& players, Ro
         int nameW = MeasureText(rp.username.c_str(), 18);
         DrawRectangle((int)(rp.pos.x + rDest.width / 2 - nameW / 2 - 6), (int)(rp.pos.y - 26), nameW + 12, 22, Fade(BLACK, 0.7f));
         DrawText(rp.username.c_str(), (int)(rp.pos.x + rDest.width / 2 - nameW / 2), (int)(rp.pos.y - 23), 18, WHITE);
+    }
+}
+
+void HudRenderer::DrawServerStats(int screenWidth, int roomPlayersCount, int serverPlayersCount, const std::string& activeChannel) {
+    const int w = 340;
+    const int h = 58;
+    const int x = screenWidth - w - 25;
+    const int y = 130;
+
+    DrawRectangleRounded({ (float)x, (float)y, (float)w, (float)h }, 0.12f, 6, Fade(BLACK, 0.75f));
+    DrawRectangleRoundedLinesEx({ (float)x, (float)y, (float)w, (float)h }, 0.12f, 6, 1.5f, SKYBLUE);
+
+    DrawText(TextFormat("PLAYERS  Room: %d  |  Server: %d", roomPlayersCount, serverPlayersCount), x + 14, y + 10, 16, WHITE);
+    DrawText(TextFormat("CHAT CHANNEL: [%s] (Tab to switch)", activeChannel.c_str()), x + 14, y + 32, 14, GOLD);
+}
+
+void HudRenderer::DrawServerLogs(int screenWidth, int screenHeight, const std::deque<std::string>& logs) {
+    const int w = 440;
+    const int h = 165;
+    const int x = screenWidth - w - 25;
+    const int y = screenHeight - h - 20;
+
+    DrawRectangleRounded({ (float)x, (float)y, (float)w, (float)h }, 0.08f, 6, Fade(BLACK, 0.78f));
+    DrawRectangleRoundedLinesEx({ (float)x, (float)y, (float)w, (float)h }, 0.08f, 6, 1.5f, GRAY);
+    DrawText("SERVER LOGS (Protocol)", x + 12, y + 8, 15, SKYBLUE);
+
+    int lineY = y + 30;
+    for (const auto& entry : logs) {
+        std::string clipped = (entry.size() > 54) ? entry.substr(0, 51) + "..." : entry;
+        DrawText(clipped.c_str(), x + 12, lineY, 14, LIGHTGRAY);
+        lineY += 20;
     }
 }
