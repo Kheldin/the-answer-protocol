@@ -1,5 +1,6 @@
 #include "gui/inventory.hpp"
 #include "gui/asset_manager.hpp"
+#include "gui/ui_font.hpp"
 
 
 Inventory::Inventory(AssetManager& manager) {
@@ -118,7 +119,7 @@ void Inventory::Draw(int screenWidth, int screenHeight) const {
 
     DrawRectangleRounded({ panelX, panelY, panelW, panelH }, 0.05f, 8, { 30, 32, 40, 245 });
     DrawRectangleRoundedLinesEx({ panelX, panelY, panelW, panelH }, 0.05f, 8, 2.0f, LIGHTGRAY);
-    DrawText("INVENTORY [I]", static_cast<int>(panelX + 40), static_cast<int>(panelY + 20), 24, WHITE);
+    UiFont::Draw("INVENTORY [I]", static_cast<int>(panelX + 40), static_cast<int>(panelY + 20), 24, WHITE);
 
     const float slotSize = 100.0f;
     const float padding = 20.0f;
@@ -150,28 +151,28 @@ void Inventory::Draw(int screenWidth, int screenHeight) const {
             } else {
                 // Fallback text if the the texture is unloaded.
                 std::string shortName = item.getName().substr(0, 9);
-                DrawText(shortName.c_str(), static_cast<int>(slotRec.x + 8), static_cast<int>(slotRec.y + 35), 16, WHITE);
+                UiFont::Draw(shortName.c_str(), static_cast<int>(slotRec.x + 8), static_cast<int>(slotRec.y + 35), 16, WHITE);
             }
 
             if (item.getQuantity() > 1) {
-                DrawText(TextFormat("x%d", item.getQuantity()), static_cast<int>(slotRec.x + 65), static_cast<int>(slotRec.y + 75), 16, GOLD);
+                UiFont::Draw(TextFormat("x%d", item.getQuantity()), static_cast<int>(slotRec.x + 65), static_cast<int>(slotRec.y + 75), 16, GOLD);
             }
         }
     }
 
     if (selectedIndex >= 0 && selectedIndex < static_cast<int>(_items.size())) {
         const auto& selected = _items[selectedIndex];
-        DrawText(selected.getName().c_str(), static_cast<int>(panelX + 360), static_cast<int>(panelY + panelH - 50), 18, YELLOW);
+        UiFont::Draw(selected.getName().c_str(), static_cast<int>(panelX + 360), static_cast<int>(panelY + panelH - 50), 18, YELLOW);
 
         Rectangle useBtn  = { panelX + 40.0f,  panelY + panelH - 60.0f, 140.0f, 40.0f };
         Rectangle dropBtn = { panelX + 200.0f, panelY + panelH - 60.0f, 140.0f, 40.0f };
 
         DrawRectangleRec(useBtn, selected.isUsable() ? DARKGREEN : DARKGRAY);
         DrawRectangleLinesEx(useBtn, 1.5f, WHITE);
-        DrawText("USE", static_cast<int>(useBtn.x + 48), static_cast<int>(useBtn.y + 10), 20, WHITE);
+        UiFont::Draw("USE", static_cast<int>(useBtn.x + 48), static_cast<int>(useBtn.y + 10), 20, WHITE);
 
         DrawRectangleRec(dropBtn, MAROON);
         DrawRectangleLinesEx(dropBtn, 1.5f, WHITE);
-        DrawText("DROP", static_cast<int>(dropBtn.x + 40), static_cast<int>(dropBtn.y + 10), 20, WHITE);
+        UiFont::Draw("DROP", static_cast<int>(dropBtn.x + 40), static_cast<int>(dropBtn.y + 10), 20, WHITE);
     }
 }

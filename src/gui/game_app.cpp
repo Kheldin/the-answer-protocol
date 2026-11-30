@@ -1,6 +1,7 @@
 #include "gui/game_app.hpp"
 #include "gui/hud_renderer.hpp"
 #include "gui/json_parser.hpp"
+#include "gui/ui_font.hpp"
 #include <algorithm>
 #include <iostream>
 #include <sstream>
@@ -16,6 +17,7 @@ bool GameApp::Init(const std::string& ip, int port, const std::string& username)
 
     SetConfigFlags(FLAG_WINDOW_TOPMOST | FLAG_WINDOW_UNDECORATED);
     InitWindow(_screenWidth, _screenHeight, "TAP - Gym Adventure");
+    UiFont::Init();
     SetExitKey(KEY_NULL);
 
     int monitor = GetCurrentMonitor();
@@ -46,6 +48,7 @@ void GameApp::Shutdown() {
     }
     _cli.reset();
     _manager.UnloadAll();
+    UiFont::Unload();
     CloseWindow();
 }
 
@@ -399,8 +402,8 @@ void GameApp::Draw() {
     if (!_activeNpcDialogue.empty()) {
         DrawRectangle(50, _screenHeight - 175, _screenWidth - 100, 95, Fade(DARKBLUE, 0.92f));
         DrawRectangleLines(50, _screenHeight - 175, _screenWidth - 100, 95, GOLD);
-        DrawText(_activeNpcDialogue.c_str(), 70, _screenHeight - 150, 20, WHITE);
-        DrawText("[ENTER / ESC] Close", _screenWidth - 260, _screenHeight - 105, 14, LIGHTGRAY);
+       UiFont::Draw(_activeNpcDialogue.c_str(), 70, _screenHeight - 150, 20, WHITE);
+       UiFont::Draw("[ENTER / ESC] Close", _screenWidth - 260, _screenHeight - 105, 14, LIGHTGRAY);
     }
 
     _inventory->Draw(_screenWidth, _screenHeight);
@@ -419,17 +422,17 @@ void GameApp::Draw() {
 
         const char* title = "Quitter la partie ?";
         int titleW = MeasureText(title, 24);
-        DrawText(title, static_cast<int>(panelX + (panelW - titleW) / 2.0f), static_cast<int>(panelY + 35), 24, WHITE);
+       UiFont::Draw(title, static_cast<int>(panelX + (panelW - titleW) / 2.0f), static_cast<int>(panelY + 35), 24, WHITE);
 
         Rectangle yesBtn = { panelX + 40.0f,  panelY + panelH - 60.0f, 150.0f, 40.0f };
         Rectangle noBtn  = { panelX + 230.0f, panelY + panelH - 60.0f, 150.0f, 40.0f };
 
         DrawRectangleRec(yesBtn, MAROON);
         DrawRectangleLinesEx(yesBtn, 1.5f, WHITE);
-        DrawText("OUI [Enter]", static_cast<int>(yesBtn.x + 22), static_cast<int>(yesBtn.y + 10), 18, WHITE);
+       UiFont::Draw("OUI [Enter]", static_cast<int>(yesBtn.x + 22), static_cast<int>(yesBtn.y + 10), 18, WHITE);
 
         DrawRectangleRec(noBtn, DARKGRAY);
         DrawRectangleLinesEx(noBtn, 1.5f, WHITE);
-        DrawText("NON [Esc]", static_cast<int>(noBtn.x + 30), static_cast<int>(noBtn.y + 10), 18, WHITE);
+       UiFont::Draw("NON [Esc]", static_cast<int>(noBtn.x + 30), static_cast<int>(noBtn.y + 10), 18, WHITE);
     }
 }
