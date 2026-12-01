@@ -19,7 +19,8 @@ Cli::Cli(const std::string &ip, int port) {
   inet_pton(AF_INET, ip.c_str(), &serverAddr.sin_addr);
 
   if (connect(fd, (struct sockaddr *)&serverAddr, sizeof(serverAddr)) == -1) {
-    std::cerr << "Error: connection to server failed.\nTry make-server before.\n";
+    std::cerr
+        << "Error: connection to server failed.\nTry make-server before.\n";
     close(fd);
     fd = -1;
     isRunning = false;
@@ -74,7 +75,7 @@ void Cli::parseCommand(const std::string &input) {
     cmdConnect(args);
   else if (cmd == "look")
     cmdLook(args);
-  else if (cmd == "move")
+  else if (cmd == "MOVE")
     cmdMove(args);
   else if (cmd == "chat")
     cmdChat(args);
@@ -101,7 +102,7 @@ void Cli::parseCommand(const std::string &input) {
   else if (cmd == "QUIT" || cmd == "exit")
     cmdQuit();
   else {
-    std::cout << "<" << cmd<< ">" << "Unknown command.\n";
+    std::cout << "<" << cmd << ">" << "Unknown command.\n";
   }
 }
 
@@ -139,18 +140,59 @@ void Cli::listenToServer() {
   }
 }
 
-void Cli::cmdConnect(const std::string &args) { sendToServer("CONNECT " + args); }
-void Cli::cmdLook(const std::string &args)    { sendToServer(args.empty() ? "LOOK" : "LOOK " + args); }
-void Cli::cmdMove(const std::string &args)    { if (!args.empty()) sendToServer("MOVE " + args); }
-void Cli::cmdChat(const std::string &args)    { if (!args.empty()) sendToServer("CHAT " + args); }
-void Cli::cmdTake(const std::string &args)    { if (!args.empty()) sendToServer("TAKE " + args); }
-void Cli::cmdInventory(const std::string &args) { (void)args; sendToServer("INVENTORY"); }
-void Cli::cmdDrop(const std::string &args)    { if (!args.empty()) sendToServer("DROP " + args); }
-void Cli::cmdTalk(const std::string &args)    { if (!args.empty()) sendToServer("TALK " + args); }
-void Cli::cmdAttack(const std::string &args)  { if (!args.empty()) sendToServer("ATTACK " + args); }
-void Cli::cmdStatus(const std::string &args)  { (void)args; sendToServer("STATUS"); }
-void Cli::cmdQuest(const std::string &args)   { sendToServer(args.empty() ? "QUEST" : "QUEST " + args); }
-void Cli::cmdQuests(const std::string &args)  { (void)args; sendToServer("QUESTS"); }
-void Cli::cmdWho(const std::string &args)     { (void)args; sendToServer("WHO"); }
-void Cli::cmdGroup(const std::string &args)   { sendToServer(args.empty() ? "GROUP" : "GROUP " + args); }
-void Cli::cmdQuit()                           { sendToServer("QUIT"); isRunning = false; }
+void Cli::cmdConnect(const std::string &args) {
+  sendToServer("CONNECT " + args);
+}
+void Cli::cmdLook(const std::string &args) {
+  sendToServer(args.empty() ? "LOOK" : "LOOK " + args);
+}
+void Cli::cmdMove(const std::string &args) {
+  if (!args.empty())
+    sendToServer("MOVE " + args);
+}
+void Cli::cmdChat(const std::string &args) {
+  if (!args.empty())
+    sendToServer("CHAT " + args);
+}
+void Cli::cmdTake(const std::string &args) {
+  if (!args.empty())
+    sendToServer("TAKE " + args);
+}
+void Cli::cmdInventory(const std::string &args) {
+  (void)args;
+  sendToServer("INVENTORY");
+}
+void Cli::cmdDrop(const std::string &args) {
+  if (!args.empty())
+    sendToServer("DROP " + args);
+}
+void Cli::cmdTalk(const std::string &args) {
+  if (!args.empty())
+    sendToServer("TALK " + args);
+}
+void Cli::cmdAttack(const std::string &args) {
+  if (!args.empty())
+    sendToServer("ATTACK " + args);
+}
+void Cli::cmdStatus(const std::string &args) {
+  (void)args;
+  sendToServer("STATUS");
+}
+void Cli::cmdQuest(const std::string &args) {
+  sendToServer(args.empty() ? "QUEST" : "QUEST " + args);
+}
+void Cli::cmdQuests(const std::string &args) {
+  (void)args;
+  sendToServer("QUESTS");
+}
+void Cli::cmdWho(const std::string &args) {
+  (void)args;
+  sendToServer("WHO");
+}
+void Cli::cmdGroup(const std::string &args) {
+  sendToServer(args.empty() ? "GROUP" : "GROUP " + args);
+}
+void Cli::cmdQuit() {
+  sendToServer("QUIT");
+  isRunning = false;
+}
