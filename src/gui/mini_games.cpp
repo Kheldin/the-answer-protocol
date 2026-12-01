@@ -1,4 +1,5 @@
 #include "gui/mini_games.hpp"
+#include "gui/ui_font.hpp"
 
 void MiniGames::Init(AssetManager& manager) {
     _shopTex = manager.getShopTexture();
@@ -18,7 +19,7 @@ void MiniGames::Init(AssetManager& manager) {
 }
 
 bool MiniGames::TryStartExercise(ExerciseType type, const std::string& questId, Player& player) {
-    if (!player.hasEnergy(EXERCISE_ENERGY_COST)) return false;
+    if (IsAnyActive() || !player.hasEnergy(EXERCISE_ENERGY_COST)) return false;
 
     player.consumeEnergy(EXERCISE_ENERGY_COST);
     _activeExercise = type;
@@ -30,8 +31,9 @@ bool MiniGames::TryStartExercise(ExerciseType type, const std::string& questId, 
 }
 
 bool MiniGames::TryStartFight(Player& player) {
-    if (!player.hasEnergy(20)) return false;
+    if (IsAnyActive() || !player.hasEnergy(20)) return false;
 
+    player.consumeEnergy(20);
     _isFighting = true;
     _npcEnergy = 100;
     _fState = FightState::PLAYER_WAIT;
@@ -88,10 +90,11 @@ void MiniGames::Update(float dt, Player& player, Inventory& inventory, QuestLog&
         }
 
         if (_exerciseDuration >= 6.0f) {
-            if (questLog.AdvanceQuest(_pendingQuestId, 1)) {
+            if (!_pendingQuestId.empty() && questLog.AdvanceQuest(_pendingQuestId, 1)) {
                 sendCmd("quest complete " + _pendingQuestId);
             }
             player.addXp(50);
+            _exerciseDuration = 0.0f;
             _activeExercise = ExerciseType::NONE;
             _pendingQuestId.clear();
         }
@@ -159,6 +162,7 @@ void MiniGames::Update(float dt, Player& player, Inventory& inventory, QuestLog&
                 _fightTimer -= dt;
                 _pFrame = 3; _nFrame = 2;
                 if (_fightTimer <= 0.0f) {
+                    player.consumeEnergy(15);
                     if (!player.hasEnergy(1)) _fState = FightState::END;
                     else { _fightTimer = 1.0f; _fState = FightState::PLAYER_WAIT; }
                 }
@@ -220,7 +224,7 @@ void MiniGames::Draw(int screenWidth, int screenHeight, const Player& player) co
         };
 
         DrawTexturePro(activeTex, exSrc, exDest, { 0.0f, 0.0f }, 0.0f, WHITE);
-        DrawText(label, screenWidth / 2 - MeasureText(label, 30) / 2, 80, 30, YELLOW);
+        UiFont::Draw(label, screenWidth / 2 - MeasureText(label, 30) / 2, 80, 30, YELLOW);
 
         float progress = _exerciseDuration / 6.0f;
         DrawRectangle(screenWidth / 2 - 150, screenHeight - 100, 300, 20, DARKGRAY);
@@ -251,20 +255,20 @@ void MiniGames::Draw(int screenWidth, int screenHeight, const Player& player) co
         Rectangle nDest = { 3.0f * screenWidth / 4.0f - 50.0f - (nFrameW * _spriteScale) / 2.0f, screenHeight / 2.0f - (nFrameH * _spriteScale) / 2.0f + 50, nFrameW * _spriteScale, nFrameH * _spriteScale };
         DrawTexturePro(_rightFightTex, nSrc, nDest, { 0, 0 }, 0.0f, WHITE);
 
-        DrawText(TextFormat("TON ENERGIE: %d", player.getEnergy()), screenWidth / 4 - 120, 50, 30, GOLD);
-        DrawText(TextFormat("ADVERSAIRE: %d", _npcEnergy), 3 * screenWidth / 4 - 100, 50, 30, RED);
+        UiFont::Draw(TextFormat("YOUR ENERGIE: %d", player.getEnergy()), screenWidth / 4 - 120, 50, 30, GOLD);
+        UiFont::Draw(TextFormat("OPONENT: %d", _npcEnergy), 3 * screenWidth / 4 - 100, 50, 30, RED);
 
         if (_fState == FightState::PLAYER_QTE) {
-            DrawText("QTE! PRESS:", screenWidth / 2 - 100, screenHeight / 2 - 150, 30, WHITE);
-            DrawText(TextFormat("%c", _qteKey), screenWidth / 2 - 30, screenHeight / 2 - 100, 70, YELLOW);
+            UiFont::Draw("QTE! PRESS:", screenWidth / 2 - 100, screenHeight / 2 - 150, 30, WHITE);
+            UiFont::Draw(TextFormat("%c", _qteKey), screenWidth / 2 - 30, screenHeight / 2 - 100, 70, YELLOW);
             DrawRectangle(screenWidth / 2 - 100, screenHeight / 2, 200 * (_fightTimer / 1.5f), 15, ORANGE);
         } else if (_fState == FightState::PLAYER_ATTACK) {
-            if (_qteKey == 1) DrawText("HIT!", screenWidth / 2 - 50, screenHeight / 2 - 100, 50, GREEN);
-            else DrawText("MISS!", screenWidth / 2 - 60, screenHeight / 2 - 100, 50, RED);
+            if (_qteKey == 1) UiFont::Draw("HIT!", screenWidth / 2 - 50, screenHeight / 2 - 100, 50, GREEN);
+            else UiFont::Draw("MISS!", screenWidth / 2 - 60, screenHeight / 2 - 100, 50, RED);
         } else if (_fState == FightState::END) {
-            if (player.hasEnergy(1)) DrawText("DEFI REMPORTE !", screenWidth / 2 - 140, screenHeight / 2 - 100, 50, GREEN);
-            else DrawText("EPUISE !", screenWidth / 2 - 90, screenHeight / 2 - 100, 50, RED);
-            DrawText("Press ENTER or ESC to exit", screenWidth / 2 - 140, screenHeight / 2, 20, WHITE);
+            if (player.hasEnergy(1)) UiFont::Draw("WIN !", screenWidth / 2 - 140, screenHeight / 2 - 100, 50, GREEN);
+            else UiFont::Draw("EPUISE !", screenWidth / 2 - 90, screenHeight / 2 - 100, 50, RED);
+            UiFont::Draw("Press ENTER or ESC to exit", screenWidth / 2 - 140, screenHeight / 2, 20, WHITE);
         }
     }
 }

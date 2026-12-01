@@ -12,17 +12,17 @@ class Item {
 public:
     Item(const std::string& name, ItemType type, Texture2D texture, int value = 0, int quantity = 1);
 
-    bool use(int& playerHP, int& bonusDamage);
+    bool use(int& playerHP, int maxHP);
 
     void addQuantity(int amount);
     void removeQuantity(int amount);
 
-    const std::string& getName() const;
-    ItemType getType() const;
-    Texture2D getTexture() const;
-    int getValue() const;
-    int getQuantity() const;
-    bool isUsable() const;
+    const std::string& getName() const { return _name; }
+    ItemType getType() const { return _type; }
+    Texture2D getTexture() const { return _texture; }
+    int getValue() const { return _value; }
+    int getQuantity() const { return _quantity; }
+    bool isUsable() const { return _type == ItemType::CONSUMABLE || _type == ItemType::BOOSTER; }
 
 private:
     std::string _name;

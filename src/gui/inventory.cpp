@@ -1,14 +1,14 @@
 #include "gui/inventory.hpp"
 #include "gui/asset_manager.hpp"
+#include "gui/ui_font.hpp"
 
 
-Inventory::Inventory(AssetManager manager) {
+Inventory::Inventory(AssetManager& manager) {
     AddItem(Item("Whey Protein", ItemType::CONSUMABLE, manager.getWheyTexture(), 25, 1));
     AddItem(Item("Creatine", ItemType::CONSUMABLE, manager.getCreatineTexture(), 15, 1));
     AddItem(Item("Testo", ItemType::BOOSTER, manager.getTestoTexture(), 10, 1));
     AddItem(Item("Supplements", ItemType::CONSUMABLE, manager.getSupplementsTexture(), 20, 1));
 }
-
 void Inventory::Toggle() {
     isOpen = !isOpen;
     if (!isOpen) selectedIndex = -1;
@@ -45,7 +45,7 @@ void Inventory::RemoveItem(int index, int quantity) {
     }
 }
 
-std::string Inventory::Update(Vector2 mousePos, int& playerHP, int& bonusDamage) {
+std::string Inventory::Update(Vector2 mousePos, int screenWidth, int screenHeight, int& playerHP, int maxHP) {
     if (!isOpen) return "";
 
     if (IsKeyPressed(KEY_ESCAPE)) {
@@ -55,8 +55,8 @@ std::string Inventory::Update(Vector2 mousePos, int& playerHP, int& bonusDamage)
 
     const float panelW = 540.0f;
     const float panelH = 460.0f;
-    const float panelX = (1920.0f - panelW) / 2.0f;
-    const float panelY = (1080.0f - panelH) / 2.0f;
+    const float panelX = (static_cast<float>(screenWidth) - panelW) / 2.0f;
+    const float panelY = (static_cast<float>(screenHeight) - panelH) / 2.0f;
 
     const float slotSize = 100.0f;
     const float padding = 20.0f;
@@ -64,7 +64,6 @@ std::string Inventory::Update(Vector2 mousePos, int& playerHP, int& bonusDamage)
     const float startY = panelY + 70.0f;
 
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-        // click on a grid slot
         for (int i = 0; i < MAX_SLOTS; ++i) {
             int col = i % COLS;
             int row = i / COLS;
@@ -81,14 +80,13 @@ std::string Inventory::Update(Vector2 mousePos, int& playerHP, int& bonusDamage)
             }
         }
 
-        // use and drop button
         if (selectedIndex >= 0 && selectedIndex < static_cast<int>(_items.size())) {
             Rectangle useBtn  = { panelX + 40.0f,  panelY + panelH - 60.0f, 140.0f, 40.0f };
             Rectangle dropBtn = { panelX + 200.0f, panelY + panelH - 60.0f, 140.0f, 40.0f };
 
             if (CheckCollisionPointRec(mousePos, useBtn)) {
                 std::string itemName = _items[selectedIndex].getName();
-                if (_items[selectedIndex].use(playerHP, bonusDamage)) {
+                if (_items[selectedIndex].use(playerHP, maxHP)) {
                     if (_items[selectedIndex].getQuantity() <= 0) {
                         _items.erase(_items.begin() + selectedIndex);
                         selectedIndex = -1;
@@ -121,7 +119,7 @@ void Inventory::Draw(int screenWidth, int screenHeight) const {
 
     DrawRectangleRounded({ panelX, panelY, panelW, panelH }, 0.05f, 8, { 30, 32, 40, 245 });
     DrawRectangleRoundedLinesEx({ panelX, panelY, panelW, panelH }, 0.05f, 8, 2.0f, LIGHTGRAY);
-    DrawText("INVENTORY [I]", static_cast<int>(panelX + 40), static_cast<int>(panelY + 20), 24, WHITE);
+    UiFont::Draw("INVENTORY [I]", static_cast<int>(panelX + 40), static_cast<int>(panelY + 20), 24, WHITE);
 
     const float slotSize = 100.0f;
     const float padding = 20.0f;
@@ -153,28 +151,28 @@ void Inventory::Draw(int screenWidth, int screenHeight) const {
             } else {
                 // Fallback text if the the texture is unloaded.
                 std::string shortName = item.getName().substr(0, 9);
-                DrawText(shortName.c_str(), static_cast<int>(slotRec.x + 8), static_cast<int>(slotRec.y + 35), 16, WHITE);
+                UiFont::Draw(shortName.c_str(), static_cast<int>(slotRec.x + 8), static_cast<int>(slotRec.y + 35), 16, WHITE);
             }
 
             if (item.getQuantity() > 1) {
-                DrawText(TextFormat("x%d", item.getQuantity()), static_cast<int>(slotRec.x + 65), static_cast<int>(slotRec.y + 75), 16, GOLD);
+                UiFont::Draw(TextFormat("x%d", item.getQuantity()), static_cast<int>(slotRec.x + 65), static_cast<int>(slotRec.y + 75), 16, GOLD);
             }
         }
     }
 
     if (selectedIndex >= 0 && selectedIndex < static_cast<int>(_items.size())) {
         const auto& selected = _items[selectedIndex];
-        DrawText(selected.getName().c_str(), static_cast<int>(panelX + 360), static_cast<int>(panelY + panelH - 50), 18, YELLOW);
+        UiFont::Draw(selected.getName().c_str(), static_cast<int>(panelX + 360), static_cast<int>(panelY + panelH - 50), 18, YELLOW);
 
         Rectangle useBtn  = { panelX + 40.0f,  panelY + panelH - 60.0f, 140.0f, 40.0f };
         Rectangle dropBtn = { panelX + 200.0f, panelY + panelH - 60.0f, 140.0f, 40.0f };
 
         DrawRectangleRec(useBtn, selected.isUsable() ? DARKGREEN : DARKGRAY);
         DrawRectangleLinesEx(useBtn, 1.5f, WHITE);
-        DrawText("USE", static_cast<int>(useBtn.x + 48), static_cast<int>(useBtn.y + 10), 20, WHITE);
+        UiFont::Draw("USE", static_cast<int>(useBtn.x + 48), static_cast<int>(useBtn.y + 10), 20, WHITE);
 
         DrawRectangleRec(dropBtn, MAROON);
         DrawRectangleLinesEx(dropBtn, 1.5f, WHITE);
-        DrawText("DROP", static_cast<int>(dropBtn.x + 40), static_cast<int>(dropBtn.y + 10), 20, WHITE);
+        UiFont::Draw("DROP", static_cast<int>(dropBtn.x + 40), static_cast<int>(dropBtn.y + 10), 20, WHITE);
     }
 }

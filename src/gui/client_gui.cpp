@@ -1,10 +1,20 @@
 #include "raylib.h"
 #include "gui/game_app.hpp"
+#include <stdexcept>
+#include <iostream>
 
 int main(int argc, char** argv)
 {
     std::string ip = (argc >= 2) ? argv[1] : "127.0.0.1";
-    int port = (argc >= 3) ? std::stoi(argv[2]) : 8080;
+    int port = 8080;
+    if (argc >= 3) {
+        try {
+            port = std::stoi(argv[2]);
+        } catch (const std::exception&) {
+            std::cerr << "Error: invalid port '" << argv[2] << "'\n";
+            return 1;
+        }
+    }
     std::string username = (argc >= 4) ? argv[3] : "Antoine";
 
     GameApp app;
@@ -12,7 +22,7 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    while (!WindowShouldClose())
+    while (!WindowShouldClose() && !app.ShouldQuit())
     {
         app.Update(GetFrameTime());
 

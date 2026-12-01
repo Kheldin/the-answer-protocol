@@ -7,7 +7,7 @@
 
 class Inventory {
 public:
-    Inventory(AssetManager manager);
+    explicit Inventory(AssetManager& manager);
 
     void Toggle();
     bool IsOpen() const;
@@ -16,7 +16,7 @@ public:
     void AddItem(const Item& newItem);
     void RemoveItem(int index, int quantity = 1);
 
-    std::string Update(Vector2 mousePos, int& playerHP, int& bonusDamage);
+    std::string Update(Vector2 mousePos, int screenWidth, int screenHeight, int& playerHP, int maxHP);
     void Draw(int screenWidth, int screenHeight) const;
 
 private:

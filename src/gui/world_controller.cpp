@@ -1,4 +1,5 @@
 #include "gui/world_controller.hpp"
+#include "gui/ui_font.hpp"
 
 void WorldController::Init(AssetManager& manager, int screenWidth, int screenHeight) {
     _playerTextures = manager.getPlayerTextures();
@@ -19,8 +20,8 @@ void WorldController::Init(AssetManager& manager, int screenWidth, int screenHei
     _fightButton = makeBtn(600.0f, 700.0f, "");
     _showerButton = makeBtn(50.0f, 440.0f, "Douche prise ! (+30 Energie)");
 
-    _pressButton = makeBtn(600.0f, 110.0f, "");
-    _benchButton = makeBtn(300.0f, 130.0f, "");
+    _pressButton = makeBtn(680.0f, 110.0f, "");
+    _benchButton = makeBtn(200.0f, 130.0f, "");
     _treadmillButton = makeBtn(500.0f, 450.0f, "");
 
     _reception = std::make_unique<Room>(manager.getReceptionTextures(), manager.getReceptionTexturesPositions(), manager.getReceptionHitboxes());
@@ -94,13 +95,15 @@ void WorldController::Update(
     }
     _wasShowering = isShowering;
 
-    // Machines de sport
     auto checkMachine = [&](InteractiveButton& btn, ExerciseType type, const std::string& questId) {
         if (!btn.getIsTalking()) return;
         btn.setIsTalking(false);
-        if (!miniGames.TryStartExercise(type, questId, player)) {
+        if (miniGames.IsAnyActive()) return;
+        if (!player.hasEnergy(MiniGames::EXERCISE_ENERGY_COST)) {
             lowEnergyTimer = 2.5f;
+            return;
         }
+        miniGames.TryStartExercise(type, questId, player);
     };
     checkMachine(*_pressButton, ExerciseType::SQUATS, "use_press");
     checkMachine(*_benchButton, ExerciseType::BENCH, "use_bench");
@@ -121,8 +124,12 @@ void WorldController::Update(
     }
     if (_fightButton->getIsTalking()) {
         _fightButton->setIsTalking(false);
-        if (!miniGames.TryStartFight(player)) {
-            lowEnergyTimer = 2.5f;
+        if (!miniGames.IsAnyActive()) {
+            if (!player.hasEnergy(20)) {
+                lowEnergyTimer = 2.5f;
+            } else {
+                miniGames.TryStartFight(player);
+            }
         }
     }
 
@@ -186,7 +193,7 @@ void WorldController::Update(
     int maxFrames = _frameFaces ? 2 : 1;
     _frameRec.width = (float)_currentGuy.width / maxFrames;
     _frameRec.height = (float)_currentGuy.height;
-    _frameRec.x = (float)_currentFrame * _frameRec.width;
+    _frameRec.x = _frameFaces ? ((float)_currentFrame * _frameRec.width) : 0.0f;
     _destRec.width = _frameRec.width * _scale;
     _destRec.height = _frameRec.height * _scale;
 }

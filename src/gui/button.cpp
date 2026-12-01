@@ -1,5 +1,6 @@
 #include "raylib.h"
 #include "gui/button.hpp"
+#include "gui/ui_font.hpp"
 #include <string>
 
 void InteractiveButton::Update(Rectangle playerHitbox, bool inSameRoom) {
@@ -33,6 +34,6 @@ void InteractiveButton::DrawDialog(int screenWidth, int screenHeight) {
     if (isTalking && !dialogText.empty()) {
         DrawRectangle(50, screenHeight - 120, screenWidth - 100, 100, LIGHTGRAY);
         DrawRectangleLines(50, screenHeight - 120, screenWidth - 100, 100, BLACK);
-        DrawText(dialogText.c_str(), 70, screenHeight - 100, 20, BLACK);
+        UiFont::Draw(dialogText.c_str(), 70, screenHeight - 100, 20, BLACK);
     }
 }

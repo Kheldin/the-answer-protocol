@@ -1,66 +1,150 @@
 #include "gui/asset_manager.hpp"
+#include "gui/json_parser.hpp"
+#include <iostream>
 
-void AssetManager::LoadAll()
+void AssetManager::LoadAll(const std::string& jsonPath)
 {
-    player_textures["guy_left1"] = LoadTexture("src/gui/assets/normal/walk_left1.png");
-    player_textures["guy_left2"] = LoadTexture("src/gui/assets/normal/walk_left2.png");
-    player_textures["guy_left3"] = LoadTexture("src/gui/assets/normal/walk_left3.png");
+    JsonValue data;
+    try {
+        data = JsonValue::parseFile(jsonPath);
+    } catch (const std::exception& e) {
+        std::cerr << "Error loading JSON " << jsonPath << ": " << e.what() << "\n";
+        return;
+    }
 
-    player_textures["guy_right1"] = LoadTexture("src/gui/assets/normal/walk_right1.png");
-    player_textures["guy_right2"] = LoadTexture("src/gui/assets/normal/walk_right2.png");
-    player_textures["guy_right3"] = LoadTexture("src/gui/assets/normal/walk_right3.png");
+    // 1. Sprites du joueur
+    if (data.contains("assets") && data["assets"].contains("player")) {
+        for (const auto& [key, pathVal] : data["assets"]["player"].asObject()) {
+            player_textures[key] = LoadTexture(pathVal.asString().c_str());
+        }
+    }
 
-    player_textures["guy_front"] = LoadTexture("src/gui/assets/normal/normal_front.png");
-    player_textures["guy_back"]  = LoadTexture("src/gui/assets/normal/normal_back.png");
+    // 2. Textures UI & mini-jeux
+    if (data.contains("assets") && data["assets"].contains("ui")) {
+        const auto& ui = data["assets"]["ui"];
+        if (ui.contains("buttons"))     buttonsTexture         = LoadTexture(ui["buttons"].asString().c_str());
+        if (ui.contains("shop"))        shop_texture           = LoadTexture(ui["shop"].asString().c_str());
+        if (ui.contains("fight_bg"))    fightTexture           = LoadTexture(ui["fight_bg"].asString().c_str());
+        if (ui.contains("fight_left"))  left_fightTexture      = LoadTexture(ui["fight_left"].asString().c_str());
+        if (ui.contains("fight_right")) right_fightTexture     = LoadTexture(ui["fight_right"].asString().c_str());
+        if (ui.contains("bench"))       benchPositionsTexture  = LoadTexture(ui["bench"].asString().c_str());
+        if (ui.contains("sprint"))      sprintPositionsTexture = LoadTexture(ui["sprint"].asString().c_str());
+        if (ui.contains("squats"))      squatsPositionsTexture = LoadTexture(ui["squats"].asString().c_str());
+    }
 
-    reception_textures["background"] = LoadTexture("src/gui/assets/background/reception.png");
-    lockerroom_textures["background"] = LoadTexture("src/gui/assets/background/lockerroom.png");
-    muscu_textures["background"] = LoadTexture("src/gui/assets/background/muscu.png");
-    cardio_textures["background"] = LoadTexture("src/gui/assets/background/cardio.png");
-    poolTexture["background"] = LoadTexture("src/gui/assets/background/pool.png");
-    climbingTexture["background"] = LoadTexture("src/gui/assets/background/climbing.png");
-    saunaTexture["background"] = LoadTexture("src/gui/assets/background/sauna.png");
-    masageTexture["background"] = LoadTexture("src/gui/assets/background/masage.png");
+    // 3. Objets
+    if (data.contains("items")) {
+        for (const auto& [id, itemJson] : data["items"].asObject()) {
+            std::string texPath = itemJson["texture"].asString();
+            Texture2D tex = texPath.empty() ? Texture2D{} : LoadTexture(texPath.c_str());
 
-    shop_texture = LoadTexture("src/gui/assets/shop.png");
-    fightTexture = LoadTexture("src/gui/assets/background/fight_background.png");
-    left_fightTexture = LoadTexture("src/gui/assets/left_fight.png");
-    right_fightTexture = LoadTexture("src/gui/assets/right_fight.png");
+            ItemMeta meta{
+                id,
+                itemJson["name"].asString(id),
+                itemJson["type"].asString("CONSUMABLE"),
+                itemJson["value"].asInt(10),
+                tex
+            };
+            _itemsById[id] = meta;
 
-    benchPositionsTexture = LoadTexture("src/gui/assets/exercices/bench_positions.png");
-    sprintPositionsTexture = LoadTexture("src/gui/assets/exercices/sprint_positions.png");
-    squatsPositionsTexture = LoadTexture("src/gui/assets/exercices/squats_positions.png");
+            if (id == "whey")             wheyTexture = tex;
+            else if (id == "creatine")    creatineTexture = tex;
+            else if (id == "testo")       testoTexture = tex;
+            else if (id == "supplements") supplementsTexture = tex;
+        }
+    }
 
+    // 4. Salles (backgrounds + hitboxes)
+    if (data.contains("rooms")) {
+        for (const auto& [roomId, roomJson] : data["rooms"].asObject()) {
+            std::string bgPath = roomJson["background"].asString();
+            Texture2D bgTex = bgPath.empty() ? Texture2D{} : LoadTexture(bgPath.c_str());
 
-    buttonsTexture = LoadTexture("src/gui/assets/interactions/touch.png");
-    
-    reception_hitboxes = {
-        { 288.0f, 430.0f, 560.0f, 200.0f }, // sofa down
-        { 0.0f, 0.0f, 10000.0f, 300.0f }, //wall up
-        { 30.0f, 960.0f, 10000.0f, 300.0f }, //wall down
-        { 100.0f, 300.0f, 5.0f, 800.0f }, //wall left
-        { 1510.0f, 478.0f, 1000.0f, 700.0f }, // corner right down
-        { 700.0f, 295.0f, 1000.0f, 100.0f }, // corner right up
-        { 104.0f, 734.0f, 720.0f, 500.0f }, // corner left down
-        { 276.0f, 297.0f, 630.0f, 110.0f }, // sofa up
-    };
-    
-    lockerroom_hitboxes = {};
-    muscu_hitboxes = {};
-    cardio_hitboxes = {};
+            std::vector<Rectangle> boxes;
+            if (roomJson.contains("hitboxes")) {
+                for (const auto& hb : roomJson["hitboxes"].asArray()) {
+                    if (hb.isArray() && hb.asArray().size() == 4) {
+                        boxes.push_back({
+                            hb[0].asFloat(),
+                            hb[1].asFloat(),
+                            hb[2].asFloat(),
+                            hb[3].asFloat()
+                        });
+                    }
+                }
+            }
+            _roomHitboxes[roomId] = boxes;
 
-    // items textures
-    wheyTexture = LoadTexture("src/gui/assets/items/whey.png");
-    creatineTexture = LoadTexture("src/gui/assets/items/creatine.png");
-    testoTexture = LoadTexture("src/gui/assets/items/testo.png");
-    supplementsTexture = LoadTexture("src/gui/assets/items/supplements.png");
+            if (roomId == "reception") {
+                reception_textures["background"] = bgTex;
+                reception_hitboxes = boxes;
+            } else if (roomId == "locker_room") {
+                lockerroom_textures["background"] = bgTex;
+                lockerroom_hitboxes = boxes;
+            } else if (roomId == "muscu") {
+                muscu_textures["background"] = bgTex;
+                muscu_hitboxes = boxes;
+            } else if (roomId == "cardio") {
+                cardio_textures["background"] = bgTex;
+                cardio_hitboxes = boxes;
+            } else if (roomId == "pool") {
+                poolTexture["background"] = bgTex;
+            } else if (roomId == "climbing") {
+                climbingTexture["background"] = bgTex;
+            } else if (roomId == "sauna") {
+                saunaTexture["background"] = bgTex;
+            } else if (roomId == "massage") {
+                masageTexture["background"] = bgTex;
+            }
+        }
+    }
+}
+
+const ItemMeta* AssetManager::getItemMeta(const std::string& idOrName) const
+{
+    auto it = _itemsById.find(idOrName);
+    if (it != _itemsById.end()) return &it->second;
+
+    std::string clean = idOrName;
+    if (clean.rfind("item.", 0) == 0) clean = clean.substr(5);
+    it = _itemsById.find(clean);
+    if (it != _itemsById.end()) return &it->second;
+
+    for (const auto& [id, meta] : _itemsById) {
+        if (meta.name == idOrName) return &meta;
+    }
+    return nullptr;
+}
+
+const std::vector<Rectangle>& AssetManager::getHitboxesForRoom(const std::string& roomId) const
+{
+    auto it = _roomHitboxes.find(roomId);
+    return (it != _roomHitboxes.end()) ? it->second : _emptyHitboxes;
 }
 
 void AssetManager::UnloadAll()
 {
-    for (const auto& [name, texture] : player_textures) UnloadTexture(texture);
-    for (const auto& [name, texture] : reception_textures) UnloadTexture(texture);
-    for (const auto& [name, texture] : lockerroom_textures) UnloadTexture(texture);
-    for (const auto& [name, texture] : muscu_textures) UnloadTexture(texture);
-    for (const auto& [name, texture] : cardio_textures) UnloadTexture(texture);
-}
+    for (const auto& [_, tex] : player_textures)     if (tex.id != 0) UnloadTexture(tex);
+    for (const auto& [_, tex] : reception_textures)  if (tex.id != 0) UnloadTexture(tex);
+    for (const auto& [_, tex] : lockerroom_textures) if (tex.id != 0) UnloadTexture(tex);
+    for (const auto& [_, tex] : muscu_textures)      if (tex.id != 0) UnloadTexture(tex);
+    for (const auto& [_, tex] : cardio_textures)     if (tex.id != 0) UnloadTexture(tex);
+    for (const auto& [_, tex] : poolTexture)         if (tex.id != 0) UnloadTexture(tex);
+    for (const auto& [_, tex] : climbingTexture)     if (tex.id != 0) UnloadTexture(tex);
+    for (const auto& [_, tex] : saunaTexture)        if (tex.id != 0) UnloadTexture(tex);
+    for (const auto& [_, tex] : masageTexture)       if (tex.id != 0) UnloadTexture(tex);
+
+    auto safeUnload = [](Texture2D& t) { if (t.id != 0) { UnloadTexture(t); t.id = 0; } };
+    safeUnload(buttonsTexture);
+    safeUnload(shop_texture);
+    safeUnload(fightTexture);
+    safeUnload(left_fightTexture);
+    safeUnload(right_fightTexture);
+    safeUnload(benchPositionsTexture);
+    safeUnload(sprintPositionsTexture);
+    safeUnload(squatsPositionsTexture);
+    safeUnload(wheyTexture);
+    safeUnload(creatineTexture);
+    safeUnload(testoTexture);
+    safeUnload(supplementsTexture);
+}   

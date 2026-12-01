@@ -10,9 +10,10 @@
 #include "gui/game_types.hpp"
 #include "player.hpp"
 #include "cli/cli.hpp"
-#include <vector>
-#include <string>
+#include <deque>
 #include <memory>
+#include <string>
+#include <vector>
 
 class GameApp {
 public:
@@ -27,12 +28,19 @@ public:
     void removeRemotePlayer(const std::string& username);
     ChatBox& getChatBox() { return _chatBox; }
 
+    bool ShouldQuit() const { return _shouldQuit; }
+
 private:
     void pollServerMessages();
+    void pushServerLog(const std::string& msg);
+    void handleJsonResponse(const std::string& jsonStr);
     static Rooms parseProtocolRoom(const std::string& roomName);
 
     int _screenWidth{800};
     int _screenHeight{450};
+    bool _shouldQuit{false};
+    bool _showQuitConfirm{false};
+    bool _showLogs{false};
 
     AssetManager _manager;
     std::unique_ptr<Inventory> _inventory;
@@ -46,4 +54,11 @@ private:
     std::vector<WorldItem> _droppedItems;
     std::vector<RemotePlayer> _otherPlayers;
     float _lowEnergyTimer{0.0f};
+
+    std::deque<std::string> _serverLogs;
+    std::string _chatChannel{"GLOBAL"};
+    int _roomPlayersCount{1};
+    int _serverPlayersCount{1};
+    std::vector<std::string> _roomNpcIds;
+    std::string _activeNpcDialogue;
 };

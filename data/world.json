@@ -1,0 +1,197 @@
+{
+  "assets": {
+    "player": {
+      "guy_left1": "src/gui/assets/normal/walk_left1.png",
+      "guy_left2": "src/gui/assets/normal/walk_left2.png",
+      "guy_left3": "src/gui/assets/normal/walk_left3.png",
+      "guy_right1": "src/gui/assets/normal/walk_right1.png",
+      "guy_right2": "src/gui/assets/normal/walk_right2.png",
+      "guy_right3": "src/gui/assets/normal/walk_right3.png",
+      "guy_front": "src/gui/assets/normal/normal_front.png",
+      "guy_back": "src/gui/assets/normal/normal_back.png"
+    },
+    "ui": {
+      "buttons": "src/gui/assets/interactions/touch.png",
+      "shop": "src/gui/assets/shop.png",
+      "fight_bg": "src/gui/assets/background/fight_background.png",
+      "fight_left": "src/gui/assets/left_fight.png",
+      "fight_right": "src/gui/assets/right_fight.png",
+      "bench": "src/gui/assets/exercices/bench_positions.png",
+      "sprint": "src/gui/assets/exercices/sprint_positions.png",
+      "squats": "src/gui/assets/exercices/squats_positions.png"
+    }
+  },
+  "items": {
+    "whey": {
+      "name": "Whey Protein",
+      "description": "Restores 25 HP / Energy.",
+      "type": "CONSUMABLE",
+      "value": 25,
+      "obtainable": true,
+      "texture": "src/gui/assets/items/whey.png"
+    },
+    "creatine": {
+      "name": "Creatine",
+      "description": "Restores 15 HP / Energy.",
+      "type": "CONSUMABLE",
+      "value": 15,
+      "obtainable": true,
+      "texture": "src/gui/assets/items/creatine.png"
+    },
+    "testo": {
+      "name": "Testo",
+      "description": "Increases attack damage by 25.",
+      "type": "BOOSTER",
+      "value": 25,
+      "obtainable": true,
+      "texture": "src/gui/assets/items/testo.png"
+    },
+    "supplements": {
+      "name": "Supplements",
+      "description": "Restores 20 HP / Energy.",
+      "type": "CONSUMABLE",
+      "value": 20,
+      "obtainable": true,
+      "texture": "src/gui/assets/items/supplements.png"
+    }
+  },
+  "npcs": {
+    "receptionist": {
+      "name": "Receptionist",
+      "role": "quest_giver",
+      "description": "Front desk manager.",
+      "dialogue": [
+        "Bienvenue a la salle ! Te voila inscrit.",
+        "Va faire un tour au shop ou ramasse de la Whey dans les vestiaires."
+      ],
+      "stats": { "hp": 50, "damage": 5 }
+    },
+    "coach_shop": {
+      "name": "Supplement Vendor",
+      "role": "merchant",
+      "description": "Sells protein and boosters.",
+      "dialogue": [
+        "Besoin de Whey ou de Creatine pour ta seance ?"
+      ],
+      "stats": { "hp": 50, "damage": 5 }
+    },
+    "sparring_partner": {
+      "name": "Iron Challenger",
+      "role": "enemy",
+      "description": "Heavyweight boxer looking for a sparring match.",
+      "dialogue": [
+        "Pret a monter sur le ring ?"
+      ],
+      "stats": { "hp": 100, "damage": 15 }
+    }
+  },
+  "rooms": {
+    "reception": {
+      "name": "Reception",
+      "description": "Main entrance of the gym with front desk and supplement shop.",
+      "background": "src/gui/assets/background/reception.png",
+      "exits": { "west": "locker_room", "east": "muscu" },
+      "npcs": ["receptionist", "coach_shop"],
+      "items": [],
+      "hitboxes": [
+        [288.0, 430.0, 560.0, 200.0],
+        [0.0, 0.0, 10000.0, 300.0],
+        [30.0, 960.0, 10000.0, 300.0],
+        [100.0, 300.0, 5.0, 800.0],
+        [1510.0, 478.0, 1000.0, 700.0],
+        [700.0, 295.0, 1000.0, 100.0],
+        [104.0, 734.0, 720.0, 500.0],
+        [276.0, 297.0, 630.0, 110.0]
+      ]
+    },
+    "locker_room": {
+      "name": "Locker Room",
+      "description": "Changing room with showers and lockers.",
+      "background": "src/gui/assets/background/lockerroom.png",
+      "exits": { "east": "reception", "west": "pool" },
+      "npcs": [],
+      "items": ["whey"],
+      "hitboxes": []
+    },
+    "pool": {
+      "name": "Swimming Pool",
+      "description": "25-meter lap pool for active recovery.",
+      "background": "src/gui/assets/background/pool.png",
+      "exits": { "east": "locker_room", "west": "climbing" },
+      "npcs": [],
+      "items": [],
+      "hitboxes": []
+    },
+    "climbing": {
+      "name": "Climbing Wall",
+      "description": "Bouldering and high-wall climbing area.",
+      "background": "src/gui/assets/background/climbing.png",
+      "exits": { "east": "pool", "west": "sauna" },
+      "npcs": [],
+      "items": ["supplements"],
+      "hitboxes": []
+    },
+    "sauna": {
+      "name": "Finnish Sauna",
+      "description": "85C dry sauna for post-workout recovery.",
+      "background": "src/gui/assets/background/sauna.png",
+      "exits": { "east": "climbing", "south": "cardio", "west": "massage" },
+      "npcs": [],
+      "items": [],
+      "hitboxes": []
+    },
+    "massage": {
+      "name": "Massage Room",
+      "description": "Optional quiet recovery room off the sauna.",
+      "background": "src/gui/assets/background/masage.png",
+      "exits": { "east": "sauna" },
+      "npcs": [],
+      "items": [],
+      "hitboxes": []
+    },
+    "cardio": {
+      "name": "Cardio Zone",
+      "description": "Treadmills and assault bikes.",
+      "background": "src/gui/assets/background/cardio.png",
+      "exits": { "north": "sauna", "west": "muscu" },
+      "npcs": [],
+      "items": ["creatine"],
+      "hitboxes": []
+    },
+    "muscu": {
+      "name": "Weightlifting Area",
+      "description": "Bench presses, squat racks and sparring ring.",
+      "background": "src/gui/assets/background/muscu.png",
+      "exits": { "west": "reception", "east": "cardio" },
+      "npcs": ["sparring_partner"],
+      "items": ["testo"],
+      "hitboxes": []
+    }
+  },
+  "quests": [
+    {
+      "id": "register_gym",
+      "title": "Gym Registration",
+      "description": "Talk to the receptionist to register.",
+      "type": "TALK",
+      "target": "receptionist",
+      "reward_xp": 25
+    },
+    {
+      "id": "protein_up",
+      "title": "Fuel the Machine",
+      "description": "Obtain Whey Protein.",
+      "type": "TAKE",
+      "target": "whey",
+      "reward_xp": 30
+    },
+    {
+      "id": "heavy_weight",
+      "title": "Iron Challenger",
+      "description": "Defeat the sparring partner in Muscu.",
+      "type": "ATTACK",
+      "target": "sparring_partner",
+      "reward_xp": 100
+    }
+  ]
+}
