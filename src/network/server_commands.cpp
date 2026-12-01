@@ -1,6 +1,8 @@
 #include "network/network.hpp"
+#include "player.hpp"
 #include "utils/logger.hpp"
 #include "utils/utils.hpp"
+#include <algorithm>
 #include <cctype>
 #include <format>
 #include <string>
@@ -23,6 +25,8 @@ void Server::dispatch_command(Client &client, Command &command) {
     who(client, command);
   } else if (command.type == "GROUP") {
     group(client, command);
+  } else if (command.type == "MOVE") {
+    move(client, command);
   } else {
     send_unknown_command(client);
   }
@@ -99,4 +103,30 @@ void Server::who(Client &client, Command &command) {
       std::format("OK players={}\n", std::to_string(clients.size() - 1))};
   ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
   logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
+}
+
+void Server::move(Client &client, Command &command) {
+  std::string_view target{command.payload};
+  static constexpr std::string_view already_in_room{
+      "ERR 302 ALREADY_IN_ROOM\n"};
+  static constexpr std::string_view no_exit{"ERR 301 NO_EXIT\n"};
+
+  if (std::find(ROOMS.begin(), ROOMS.end(), target) == ROOMS.end()) {
+    ::send(client.fd, no_exit.data(), no_exit.size(),
+           MSG_DONTWAIT | MSG_NOSIGNAL);
+    logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
+               no_exit);
+    return;
+  }
+  if (client.player.room == target) {
+    ::send(client.fd, already_in_room.data(), already_in_room.size(),
+           MSG_NOSIGNAL | MSG_DONTWAIT);
+    logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
+               already_in_room);
+    return;
+  }
+  std::string_view res{std::format("OK room={}\n", target)};
+  client.player.room = target;
+  ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, target);
 }
