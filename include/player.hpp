@@ -6,9 +6,9 @@
 
 static constexpr int NB_ROOM{5};
 static constexpr int NB_ITEM{1};
-static constexpr std::array<std::string_view, NB_ROOM> ROOMS{"GYM", "PARKING",
-                                                             "HUB"};
-static constexpr std::array<std::string_view, NB_ITEM> ITEMS{"CREATINE"};
+static constexpr std::array<std::string_view, NB_ROOM> ROOMS{"gym", "parking",
+                                                             "hub"};
+static constexpr std::array<std::string_view, NB_ITEM> ITEMS{"creatine"};
 
 class Player {
 public:
@@ -18,7 +18,7 @@ public:
   std::string username{};
   std::string group{};
 
-  std::string_view room{"HUB"};
+  std::string_view room{"hub"};
   std::array<std::string_view, NB_ITEM> inventory{};
 
   const std::string &getName() const { return username; }
