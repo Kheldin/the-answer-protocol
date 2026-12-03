@@ -5,11 +5,14 @@
 #include <algorithm>
 #include <cctype>
 #include <format>
+#include <fstream>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <unordered_map>
+using nlohmann::json;
 
 void Server::dispatch_command(Client &client, Command &command) {
   if ((command.type != "CONNECT" && command.type != "QUIT") &&
@@ -27,6 +30,8 @@ void Server::dispatch_command(Client &client, Command &command) {
     group(client, command);
   } else if (command.type == "MOVE") {
     move(client, command);
+  } else if (command.type == "TALK") {
+    talk(client, command);
   } else {
     send_unknown_command(client);
   }
@@ -128,5 +133,77 @@ void Server::move(Client &client, Command &command) {
   std::string_view res{std::format("OK room={}\n", target)};
   client.player.room = target;
   ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
-  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, target);
+  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
+}
+
+static const json &world_data() {
+  static const json data = [] {
+    std::ifstream file("data/world.json");
+    return json::parse(file, nullptr, false);
+  }();
+  return data;
+}
+
+static bool iequals(std::string_view a, std::string_view b) {
+  return std::ranges::equal(a, b, [](unsigned char x, unsigned char y) {
+    return std::tolower(x) == std::tolower(y);
+  });
+}
+
+void Server::talk(Client &client, Command &command) {
+  static constexpr std::string_view npc_not_found{"ERR 404 NPC_NOT_FOUND\n"};
+  std::string_view target{command.payload};
+
+  if (target.empty()) {
+    send_unknown_command(client);
+    return;
+  }
+
+  static constexpr std::string_view load_failed{
+      "ERR 902 DATA_LOAD_FAILED\n"};
+  const json &world{world_data()};
+  if (world.is_discarded()) {
+    logger.log(LogLevel::Error, load_failed);
+    ::send(client.fd, load_failed.data(), load_failed.size(),
+           MSG_NOSIGNAL | MSG_DONTWAIT);
+    return;
+  }
+
+  // Find the NPC in the player's current room, by id or by display name
+  const json *npc{nullptr};
+  if (world.contains("rooms") && world.contains("npcs") &&
+      world["rooms"].contains(client.player.room)) {
+    const json &room{world["rooms"][std::string{client.player.room}]};
+    for (const auto &npc_id : room.value("npcs", json::array())) {
+      const std::string id{npc_id.get<std::string>()};
+      if (!world["npcs"].contains(id)) {
+        continue;
+      }
+      const json &candidate{world["npcs"][id]};
+      if (iequals(id, target) || iequals(candidate.value("name", ""), target)) {
+        npc = &candidate;
+        break;
+      }
+    }
+  }
+
+  if (npc == nullptr) {
+    ::send(client.fd, npc_not_found.data(), npc_not_found.size(),
+           MSG_DONTWAIT | MSG_NOSIGNAL);
+    logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
+               npc_not_found);
+    return;
+  }
+
+  // Responses are line-oriented: join all dialogue lines on a single line
+  std::string dialogue{};
+  for (const auto &line : npc->value("dialogue", json::array())) {
+    if (!dialogue.empty()) {
+      dialogue += ' ';
+    }
+    dialogue += line.get<std::string>();
+  }
+  std::string res{std::format("OK {}\n", dialogue)};
+  ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
 }

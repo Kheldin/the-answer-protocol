@@ -4,10 +4,11 @@
 #include <string>
 #include <string_view>
 
-static constexpr int NB_ROOM{5};
+static constexpr int NB_ROOM{8};
 static constexpr int NB_ITEM{1};
-static constexpr std::array<std::string_view, NB_ROOM> ROOMS{"gym", "parking",
-                                                             "hub"};
+static constexpr std::array<std::string_view, NB_ROOM> ROOMS{
+    "reception", "muscu", "cardio",   "massage",
+    "sauna",     "pool",  "climbing", "locker_room"};
 static constexpr std::array<std::string_view, NB_ITEM> ITEMS{"creatine"};
 
 class Player {
@@ -18,7 +19,7 @@ public:
   std::string username{};
   std::string group{};
 
-  std::string_view room{"hub"};
+  std::string_view room{"reception"};
   std::array<std::string_view, NB_ITEM> inventory{};
 
   const std::string &getName() const { return username; }

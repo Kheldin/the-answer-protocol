@@ -4,7 +4,12 @@ GUI_NAME		= gui.out
 
 CXX         = clang++ 
 # -fexperimental-library
-CXXFLAGS    = -stdlib=libc++ -Wall -Wextra -Werror -g3 -std=c++23 -MMD -MP -Iinclude -pthread
+# nlohmann-json: system install is found automatically; otherwise point
+# NLOHMANN_DIR at its prefix (default: Homebrew in $HOME), e.g.
+#   make NLOHMANN_DIR=/opt/nlohmann-json
+NLOHMANN_DIR ?= $(HOME)/.brew/opt/nlohmann-json
+NLOHMANN_INC := $(if $(wildcard $(NLOHMANN_DIR)/include),-I$(NLOHMANN_DIR)/include)
+CXXFLAGS    = -stdlib=libc++ -Wall -Wextra -Werror -g3 -std=c++23 -MMD -MP -Iinclude $(NLOHMANN_INC) -pthread
 GUIFLAGS		= -lraylib -lGL -lm -lpthread -ldl -lrt -lX11 
 
 OBJ_DIR     = obj
