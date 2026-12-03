@@ -31,7 +31,8 @@ void WorldController::Init(AssetManager& manager, int screenWidth, int screenHei
     _pool = std::make_unique<Room>(manager.getPoolTexture(), manager.getCardioTexturesPositions(), manager.getCardioHitboxes());
     _climbing = std::make_unique<Room>(manager.getClimbingTexture(), manager.getCardioTexturesPositions(), manager.getCardioHitboxes());
     _sauna = std::make_unique<Room>(manager.getSaunaTexture(), manager.getCardioTexturesPositions(), manager.getCardioHitboxes());
-    _masage = std::make_unique<Room>(manager.getMasageTexture(), manager.getCardioTexturesPositions(), manager.getCardioHitboxes());
+    _massage = std::make_unique<Room>(manager.getMassageTexture(), manager.getCardioTexturesPositions(), manager.getCardioHitboxes());
+    _parking = std::make_unique<Room>(manager.getParkingTexture(), manager.getCardioTexturesPositions(), manager.getCardioHitboxes());
 
     float initW = ((float)_currentGuy.width / 2.0f) * _scale;
     float initH = (float)_currentGuy.height * _scale;
@@ -203,6 +204,7 @@ void WorldController::HandleRoomTransitions() {
         case Rooms::Reception:
             if (_destRec.y < 160 && _destRec.x > 150 && _destRec.x < 270) { _currentRoom = Rooms::LockerRoom; _destRec.x = 1650; _destRec.y = 270; }
             if (_destRec.y < 160 && _destRec.x > 1650 && _destRec.x < 1850) { _currentRoom = Rooms::Muscu; _destRec.x = 100; _destRec.y = 170; }
+            if (_destRec.y > 900 && _destRec.x > 800 && _destRec.x < 1000) { _currentRoom = Rooms::Parking; _destRec.x = 1400; _destRec.y = 170; }
             _scale = 0.6f;
             break;
         case Rooms::LockerRoom:
@@ -221,23 +223,27 @@ void WorldController::HandleRoomTransitions() {
             _scale = 0.8f;
             break;
         case Rooms::Sauna:
-            if (_destRec.y < 160 && _destRec.x > 150 && _destRec.x < 270) { _currentRoom = Rooms::Masage; _destRec.x = 1650; _destRec.y = 270; }
+            if (_destRec.y < 160 && _destRec.x > 150 && _destRec.x < 270) { _currentRoom = Rooms::Massage; _destRec.x = 1650; _destRec.y = 270; }
             if (_destRec.y < 160 && _destRec.x > 1550 && _destRec.x < 1750) { _currentRoom = Rooms::Climbing;  _destRec.x = 180; _destRec.y = 230; }
             _scale = 0.8f;
             break;
-        case Rooms::Masage:
+        case Rooms::Massage:
             if (_destRec.y < 160 && _destRec.x > 150 && _destRec.x < 270) { _currentRoom = Rooms::Cardio; _destRec.x = 1650; _destRec.y = 270; }
             if (_destRec.y < 160 && _destRec.x > 1550 && _destRec.x < 1750) { _currentRoom = Rooms::Sauna; _destRec.x = 180; _destRec.y = 230;  }
             _scale = 0.8f;
             break;
         case Rooms::Cardio:
             if (_destRec.y < 160 && _destRec.x > 0 && _destRec.x < 70) { _currentRoom = Rooms::Muscu; _destRec.x = 1650; _destRec.y = 270; _destRec.y = 170; }
-            if (_destRec.y < 160 && _destRec.x > 1650 && _destRec.x < 1850) { _currentRoom = Rooms::Masage; _destRec.x = 180; _destRec.y = 250;  }
+            if (_destRec.y < 160 && _destRec.x > 1650 && _destRec.x < 1850) { _currentRoom = Rooms::Massage; _destRec.x = 180; _destRec.y = 250;  }
             _scale = 0.6f;
             break;
         case Rooms::Muscu:
             if (_destRec.y < 160 && _destRec.x > 0 && _destRec.x < 70) { _currentRoom = Rooms::Reception; _destRec.x = 1650; _destRec.y = 270; }
             if (_destRec.y < 160 && _destRec.x > 1650 && _destRec.x < 1850) { _currentRoom = Rooms::Cardio; _destRec.x = 80; _destRec.y = 200;  }
+            _scale = 0.6f;
+            break;
+        case Rooms::Parking:
+            if (_destRec.y < 160 && _destRec.x > 1400 && _destRec.x < 1600) { _currentRoom = Rooms::Reception; _destRec.x = 1500; _destRec.y = 600; }
             _scale = 0.6f;
             break;
     }
@@ -271,7 +277,8 @@ void WorldController::DrawRoom(int screenWidth, int screenHeight) const {
         case Rooms::Climbing: _climbing->draw(); break;
         case Rooms::Pool:     _pool->draw(); break;
         case Rooms::Sauna:    _sauna->draw(); break;
-        case Rooms::Masage:   _masage->draw(); break;
+        case Rooms::Massage:   _massage->draw(); break;
+        case Rooms::Parking:   _parking->draw(); break;
     }
 }
 
