@@ -88,6 +88,7 @@
   "rooms": {
     "reception": {
       "name": "Reception",
+      "neighbors": ["Locker_Room", "Muscu"],
       "description": "Main entrance of the gym with front desk and supplement shop.",
       "background": "src/gui/assets/background/reception.png",
       "exits": { "west": "locker_room", "east": "muscu" },
@@ -105,7 +106,8 @@
       ]
     },
     "locker_room": {
-      "name": "Locker Room",
+      "name": "Locker_Room",
+      "neighbors": ["Pool", "Reception"],
       "description": "Changing room with showers and lockers.",
       "background": "src/gui/assets/background/lockerroom.png",
       "exits": { "east": "reception", "west": "pool" },
@@ -114,7 +116,8 @@
       "hitboxes": []
     },
     "pool": {
-      "name": "Swimming Pool",
+      "name": "Pool",
+      "neighbors": ["Climbing Wall", "Locker_Room"],
       "description": "25-meter lap pool for active recovery.",
       "background": "src/gui/assets/background/pool.png",
       "exits": { "east": "locker_room", "west": "climbing" },
@@ -124,6 +127,7 @@
     },
     "climbing": {
       "name": "Climbing Wall",
+      "neighbors": ["Sauna", "Pool"],
       "description": "Bouldering and high-wall climbing area.",
       "background": "src/gui/assets/background/climbing.png",
       "exits": { "east": "pool", "west": "sauna" },
@@ -132,7 +136,8 @@
       "hitboxes": []
     },
     "sauna": {
-      "name": "Finnish Sauna",
+      "name": "Sauna",
+      "neighbors": ["Massage", "Climbing Wall"],
       "description": "85C dry sauna for post-workout recovery.",
       "background": "src/gui/assets/background/sauna.png",
       "exits": { "east": "climbing", "south": "cardio", "west": "massage" },
@@ -141,7 +146,8 @@
       "hitboxes": []
     },
     "massage": {
-      "name": "Massage Room",
+      "name": "Massage",
+      "neighbors": ["Cardio", "Sauna"],
       "description": "Optional quiet recovery room off the sauna.",
       "background": "src/gui/assets/background/masage.png",
       "exits": { "east": "sauna" },
@@ -150,7 +156,8 @@
       "hitboxes": []
     },
     "cardio": {
-      "name": "Cardio Zone",
+      "name": "Cardio",
+      "neighbors": ["Muscu", "Massage"],
       "description": "Treadmills and assault bikes.",
       "background": "src/gui/assets/background/cardio.png",
       "exits": { "north": "sauna", "west": "muscu" },
@@ -159,7 +166,8 @@
       "hitboxes": []
     },
     "muscu": {
-      "name": "Weightlifting Area",
+      "name": "Muscu",
+      "neighbors": ["Reception", "Cardio"],
       "description": "Bench presses, squat racks and sparring ring.",
       "background": "src/gui/assets/background/muscu.png",
       "exits": { "west": "reception", "east": "cardio" },
