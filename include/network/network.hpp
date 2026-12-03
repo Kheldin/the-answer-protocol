@@ -94,4 +94,5 @@ private:
   void join_group(Client &client, Command &command);
   void leave_group(Client &client);
   void move(Client &client, Command &command);
+  void talk(Client &client, Command &command);
 };
