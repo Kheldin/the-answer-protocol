@@ -160,7 +160,7 @@ void Server::talk(Client &client, Command &command) {
   }
 
   static constexpr std::string_view load_failed{
-      "ERR 405 Failed to load data.\n"};
+      "ERR 902 DATA_LOAD_FAILED\n"};
   const json &world{world_data()};
   if (world.is_discarded()) {
     logger.log(LogLevel::Error, load_failed);
