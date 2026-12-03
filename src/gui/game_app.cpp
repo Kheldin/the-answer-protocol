@@ -100,7 +100,8 @@ Rooms GameApp::parseProtocolRoom(const std::string& roomName) {
     if (roomName == "pool")        return Rooms::Pool;
     if (roomName == "climbing")    return Rooms::Climbing;
     if (roomName == "sauna")       return Rooms::Sauna;
-    if (roomName == "massage")     return Rooms::Masage;
+    if (roomName == "massage")     return Rooms::Massage;
+    if (roomName == "parking")     return Rooms::Parking;
     return Rooms::Reception;
 }
 

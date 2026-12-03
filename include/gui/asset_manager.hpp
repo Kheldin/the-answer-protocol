@@ -54,7 +54,8 @@ public:
     const std::unordered_map<std::string, Texture2D>& getPoolTexture() const { return poolTexture; }
     const std::unordered_map<std::string, Texture2D>& getClimbingTexture() const { return climbingTexture; }
     const std::unordered_map<std::string, Texture2D>& getSaunaTexture() const { return saunaTexture; }
-    const std::unordered_map<std::string, Texture2D>& getMasageTexture() const { return masageTexture; }
+    const std::unordered_map<std::string, Texture2D>& getMassageTexture() const { return massageTexture; }
+    const std::unordered_map<std::string, Texture2D>& getParkingTexture() const { return parkingTexture; }
 
     // Accès dynamique par ID JSON (utilisé pour synchroniser les réponses serveur LOOK / INVENTORY)
     const ItemMeta* getItemMeta(const std::string& idOrName) const;
@@ -81,7 +82,8 @@ private:
     std::unordered_map<std::string, Texture2D> poolTexture{};
     std::unordered_map<std::string, Texture2D> climbingTexture{};
     std::unordered_map<std::string, Texture2D> saunaTexture{};
-    std::unordered_map<std::string, Texture2D> masageTexture{};
+    std::unordered_map<std::string, Texture2D> massageTexture{};
+    std::unordered_map<std::string, Texture2D> parkingTexture{};
 
     std::unordered_map<std::string, Texture2D> reception_textures{};
     std::unordered_map<std::string, Vector2> reception_tpositions{};

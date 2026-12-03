@@ -94,7 +94,9 @@ void AssetManager::LoadAll(const std::string& jsonPath)
             } else if (roomId == "sauna") {
                 saunaTexture["background"] = bgTex;
             } else if (roomId == "massage") {
-                masageTexture["background"] = bgTex;
+                massageTexture["background"] = bgTex;
+            } else if (roomId == "parking") {
+                parkingTexture["background"] = bgTex;
             }
         }
     }
@@ -132,7 +134,8 @@ void AssetManager::UnloadAll()
     for (const auto& [_, tex] : poolTexture)         if (tex.id != 0) UnloadTexture(tex);
     for (const auto& [_, tex] : climbingTexture)     if (tex.id != 0) UnloadTexture(tex);
     for (const auto& [_, tex] : saunaTexture)        if (tex.id != 0) UnloadTexture(tex);
-    for (const auto& [_, tex] : masageTexture)       if (tex.id != 0) UnloadTexture(tex);
+    for (const auto& [_, tex] : massageTexture)       if (tex.id != 0) UnloadTexture(tex);
+    for (const auto& [_, tex] : parkingTexture)       if (tex.id != 0) UnloadTexture(tex);
 
     auto safeUnload = [](Texture2D& t) { if (t.id != 0) { UnloadTexture(t); t.id = 0; } };
     safeUnload(buttonsTexture);
