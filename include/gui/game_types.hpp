@@ -12,7 +12,8 @@ enum class Rooms {
     Pool,
     Climbing,
     Sauna,
-    Masage
+    Massage,
+    Parking
 };
 
 struct WorldItem {
@@ -40,7 +41,8 @@ inline std::string roomToProtocolName(Rooms r) {
         case Rooms::Pool:       return "pool";
         case Rooms::Climbing:   return "climbing";
         case Rooms::Sauna:      return "sauna";
-        case Rooms::Masage:     return "massage";
+        case Rooms::Massage:     return "massage";
+        case Rooms::Parking:     return "parking";
     }
     return "reception";
 }
