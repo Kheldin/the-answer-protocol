@@ -4,7 +4,8 @@ GUI_NAME		= gui.out
 
 CXX         = clang++ 
 # -fexperimental-library
-CXXFLAGS    = -stdlib=libc++ -Wall -Wextra -Werror -g3 -std=c++23 -MMD -MP -Iinclude -pthread
+BREW_PREFIX := /home/kacherch/.brew/opt/nlohmann-json
+CXXFLAGS    = -stdlib=libc++ -Wall -Wextra -Werror -g3 -std=c++23 -MMD -MP -Iinclude -I$(BREW_PREFIX)/include -pthread
 GUIFLAGS		= -lraylib -lGL -lm -lpthread -ldl -lrt -lX11 
 
 OBJ_DIR     = obj
