@@ -25,6 +25,8 @@ void Server::dispatch_command(Client &client, Command &command) {
     connect(client, command);
   } else if (command.type == "QUIT") {
     quit(client, command);
+  } else if (command.type == "LOOK") {
+    look(client, command);
   } else if (command.type == "WHO") {
     who(client, command);
   } else if (command.type == "GROUP") {
@@ -315,4 +317,46 @@ void Server::drop(Client &client, Command &command) {
   held.erase(item);
   ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
   logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
+}
+
+void Server::look(Client &client, Command &command) {
+  static constexpr std::string_view load_failed{"ERR 902 DATA_LOAD_FAILED\n"};
+  if (!command.payload.empty()) {
+    send_unknown_command(client);
+    return;
+  }
+  const json &world{world_data()};
+  if (world.is_discarded()) {
+    logger.log(LogLevel::Error, load_failed);
+    ::send(client.fd, load_failed.data(), load_failed.size(),
+           MSG_NOSIGNAL | MSG_DONTWAIT);
+    return;
+  }
+
+  const std::string &room_id{client.player.room};
+  // Not `json room{...}`: brace-init would wrap the value in a JSON array
+  const json room =
+      world.value("rooms", json::object()).value(room_id, json::object());
+
+  // Every authenticated player in this room, the caller included
+  std::vector<std::string> players{};
+  for (const auto &[fd, other] : clients) {
+    if (other.state == ConState::Authenticated &&
+        other.player.room == room_id) {
+      players.push_back(other.player.username);
+    }
+  }
+
+  nlohmann::ordered_json res{{"room",
+                              {{"id", room_id},
+                               {"name", room.value("name", "")},
+                               {"description", room.value("description", "")},
+                               {"exits", room.value("exits", json::object())}}},
+                             {"players", players},
+                             {"items", room_items[room_id]},
+                             {"npcs", room.value("npcs", json::array())}};
+
+  std::string msg{std::format("OK {}\n", res.dump())};
+  ::send(client.fd, msg.data(), msg.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, msg);
 }
