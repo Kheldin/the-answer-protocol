@@ -33,6 +33,8 @@ void Server::dispatch_command(Client &client, Command &command) {
     move(client, command);
   } else if (command.type == "TALK") {
     talk(client, command);
+  } else if (command.type == "INVENTORY") {
+    inventory(client, command);
   } else {
     send_unknown_command(client);
   }
@@ -233,6 +235,16 @@ void Server::talk(Client &client, Command &command) {
     dialogue += line.get<std::string>();
   }
   std::string res{std::format("OK {}\n", dialogue)};
+  ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
+}
+
+void Server::inventory(Client &client, Command &command) {
+  if (!command.payload.empty()) {
+    send_unknown_command(client);
+    return;
+  }
+  std::string res{std::format("OK {}\n", json(client.player.inventory).dump())};
   ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
   logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
 }

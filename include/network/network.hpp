@@ -12,7 +12,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
-#define BUFFER_SIZE 22 // 1023 "effective" bytes to keep the 1024th for the \0
+#define BUFFER_SIZE 1023 // 1023 "effective" bytes to keep the 1024th for the \0
 
 constexpr int MAX_CLIENTS_IN_QUEUE{5};
 static constexpr std::string_view not_in_group{"ERR 401 NOT_IN_GROUP\n"};
@@ -95,4 +95,5 @@ private:
   void leave_group(Client &client);
   void move(Client &client, Command &command);
   void talk(Client &client, Command &command);
+  void inventory(Client &client, Command &command);
 };
