@@ -19,12 +19,14 @@
 #include <system_error>
 #include <unistd.h>
 
-static constexpr std::array<std::string_view, 8> COMMANDS{
-    "CONNECT", "LOOK", "QUIT", "WHO", "GROUP", "MOVE", "TALK", "INVENTORY"};
+static constexpr std::array<std::string_view, 10> COMMANDS{
+    "CONNECT", "LOOK", "QUIT",      "WHO",  "GROUP",
+    "MOVE",    "TALK", "INVENTORY", "TAKE", "DROP"};
 
 std::atomic<bool> is_running{false};
 
 Server::Server() {
+  load_room_items();
   // AF_INET: IPv4 protocol
   // SOCK_STREAM: 2-way connection-based byte streams
   errno = 0;
@@ -87,6 +89,10 @@ void Server::add_client(int fd, std::string ipv4) {
 
 void Server::remove_client(int fd) {
   logger.log(LogLevel::Info, "{} disconnected.\n", clients.at(fd).ipv4);
+  Player &player{clients.at(fd).player};
+  std::vector<std::string> &room{room_items[player.room]};
+  room.insert(room.end(), player.inventory.begin(), player.inventory.end());
+  player.inventory.clear();
   if (!clients.at(fd).player.group.empty()) {
     groups.at(clients.at(fd).player.group).members_fd.erase(fd);
   }

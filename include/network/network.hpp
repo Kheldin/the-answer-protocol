@@ -73,6 +73,7 @@ public:
   Logger logger{"logfile"};
   std::unordered_map<int, Client> clients{};
   std::unordered_map<std::string, Group> groups{};
+  std::unordered_map<std::string, std::vector<std::string>> room_items{};
 
 private:
   void accept_new_client();
@@ -96,4 +97,7 @@ private:
   void move(Client &client, Command &command);
   void talk(Client &client, Command &command);
   void inventory(Client &client, Command &command);
+  void take(Client &client, Command &command);
+  void drop(Client &client, Command &command);
+  void load_room_items();
 };
