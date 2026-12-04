@@ -17,7 +17,7 @@ void WorldController::Init(AssetManager& manager, int screenWidth, int screenHei
 
     _npcButton = makeBtn(1650.0f, 570.0f, "Welcome at the gym !\nYou're now sign up, go check up the store ?");
     _partnerButton = makeBtn(1650.0f, 570.0f, "Hi man, I'm Marco what's up!\n Have a great session.");
-    _shopButton = makeBtn(1680.0f, 120.0f, "");
+    _shopButton = makeBtn(1200.0f, 120.0f, "");
     _fightButton = makeBtn(600.0f, 700.0f, "");
     _showerButton = makeBtn(50.0f, 440.0f, "Shower taken ! (+30 Energy)");
 
