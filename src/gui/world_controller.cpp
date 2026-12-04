@@ -11,7 +11,7 @@ void WorldController::Init(AssetManager& manager, int screenWidth, int screenHei
 
     auto makeBtn = [&](float x, float y, const std::string& dialog) {
         Rectangle pos = { x, y, _bframeWidth * 0.2f, _bframeHeight * 0.2f };
-        Rectangle zone = { pos.x - 250, pos.y + 100, pos.width + 310, pos.height + 60 };
+        Rectangle zone = { pos.x - 250.0f, pos.y - 50.0f, pos.width + 350.0f, pos.height + 280.0f };
         return std::make_unique<InteractiveButton>(pos, zone, dialog);
     };
 
@@ -66,7 +66,6 @@ void WorldController::Update(
     bool inCardio = (_currentRoom == Rooms::Cardio) && canInteract;
 
     _npcButton->Update(playerHitbox, inReception);
-    _partnerButton->Update(playerHitbox, inReception);
     _shopButton->Update(playerHitbox, inReception);
     _showerButton->Update(playerHitbox, inLockerRoom);
     _fightButton->Update(playerHitbox, inMuscu);
