@@ -12,6 +12,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #include <unordered_map>
+#include <utility>
 using nlohmann::json;
 
 void Server::dispatch_command(Client &client, Command &command) {
@@ -110,32 +111,6 @@ void Server::who(Client &client, Command &command) {
   logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
 }
 
-void Server::move(Client &client, Command &command) {
-  std::string_view target{command.payload};
-  static constexpr std::string_view already_in_room{
-      "ERR 302 ALREADY_IN_ROOM\n"};
-  static constexpr std::string_view no_exit{"ERR 301 NO_EXIT\n"};
-
-  if (std::find(ROOMS.begin(), ROOMS.end(), target) == ROOMS.end()) {
-    ::send(client.fd, no_exit.data(), no_exit.size(),
-           MSG_DONTWAIT | MSG_NOSIGNAL);
-    logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
-               no_exit);
-    return;
-  }
-  if (client.player.room == target) {
-    ::send(client.fd, already_in_room.data(), already_in_room.size(),
-           MSG_NOSIGNAL | MSG_DONTWAIT);
-    logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
-               already_in_room);
-    return;
-  }
-  std::string_view res{std::format("OK room={}\n", target)};
-  client.player.room = target;
-  ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
-  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
-}
-
 static const json &world_data() {
   static const json data = [] {
     std::ifstream file("data/world.json");
@@ -150,6 +125,61 @@ static bool iequals(std::string_view a, std::string_view b) {
   });
 }
 
+void Server::move(Client &client, Command &command) {
+  std::string_view target{command.payload};
+  static constexpr std::string_view already_in_room{
+      "ERR 302 ALREADY_IN_ROOM\n"};
+  static constexpr std::string_view no_exit{"ERR 301 NO_EXIT\n"};
+  static constexpr std::string_view load_failed{"ERR 902 DATA_LOAD_FAILED\n"};
+
+  if (target.empty()) {
+    send_unknown_command(client);
+    return;
+  }
+  if (iequals(client.player.room, target)) {
+    ::send(client.fd, already_in_room.data(), already_in_room.size(),
+           MSG_NOSIGNAL | MSG_DONTWAIT);
+    logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
+               already_in_room);
+    return;
+  }
+
+  const json &world{world_data()};
+  if (world.is_discarded()) {
+    logger.log(LogLevel::Error, load_failed);
+    ::send(client.fd, load_failed.data(), load_failed.size(),
+           MSG_NOSIGNAL | MSG_DONTWAIT);
+    return;
+  }
+
+  // The target must be an exit of the current room, given either as a
+  // direction (RFC: MOVE <direction>) or as the neighbouring room's id.
+  std::string destination{};
+  if (world.contains("rooms") && world["rooms"].contains(client.player.room)) {
+    const json &room{world["rooms"][client.player.room]};
+    for (const auto &[direction, room_id] :
+         room.value("exits", json::object()).items()) {
+      const std::string id{room_id.get<std::string>()};
+      if (iequals(direction, target) || iequals(id, target)) {
+        destination = id;
+        break;
+      }
+    }
+  }
+
+  if (destination.empty()) {
+    ::send(client.fd, no_exit.data(), no_exit.size(),
+           MSG_DONTWAIT | MSG_NOSIGNAL);
+    logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
+               no_exit);
+    return;
+  }
+  client.player.room = std::move(destination);
+  std::string res{std::format("OK room={}\n", client.player.room)};
+  ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
+}
+
 void Server::talk(Client &client, Command &command) {
   static constexpr std::string_view npc_not_found{"ERR 404 NPC_NOT_FOUND\n"};
   std::string_view target{command.payload};
@@ -159,8 +189,7 @@ void Server::talk(Client &client, Command &command) {
     return;
   }
 
-  static constexpr std::string_view load_failed{
-      "ERR 902 DATA_LOAD_FAILED\n"};
+  static constexpr std::string_view load_failed{"ERR 902 DATA_LOAD_FAILED\n"};
   const json &world{world_data()};
   if (world.is_discarded()) {
     logger.log(LogLevel::Error, load_failed);
@@ -173,7 +202,7 @@ void Server::talk(Client &client, Command &command) {
   const json *npc{nullptr};
   if (world.contains("rooms") && world.contains("npcs") &&
       world["rooms"].contains(client.player.room)) {
-    const json &room{world["rooms"][std::string{client.player.room}]};
+    const json &room{world["rooms"][client.player.room]};
     for (const auto &npc_id : room.value("npcs", json::array())) {
       const std::string id{npc_id.get<std::string>()};
       if (!world["npcs"].contains(id)) {
