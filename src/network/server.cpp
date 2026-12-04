@@ -19,8 +19,8 @@
 #include <system_error>
 #include <unistd.h>
 
-static constexpr std::array<std::string_view, 7> COMMANDS{
-    "CONNECT", "LOOK", "QUIT", "WHO", "GROUP", "MOVE", "TALK"};
+static constexpr std::array<std::string_view, 8> COMMANDS{
+    "CONNECT", "LOOK", "QUIT", "WHO", "GROUP", "MOVE", "TALK", "INVENTORY"};
 
 std::atomic<bool> is_running{false};
 

@@ -1,11 +1,7 @@
 #pragma once
 
-#include <array>
 #include <string>
-#include <string_view>
-
-static constexpr int NB_ITEM{1};
-static constexpr std::array<std::string_view, NB_ITEM> ITEMS{"creatine"};
+#include <vector>
 
 class Player {
 public:
@@ -16,7 +12,7 @@ public:
   std::string group{};
 
   std::string room{"reception"};
-  std::array<std::string_view, NB_ITEM> inventory{};
+  std::vector<std::string> inventory{};
 
   const std::string &getName() const { return username; }
   void setName(const std::string &name) { username = name; }
