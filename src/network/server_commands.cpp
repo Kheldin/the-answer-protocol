@@ -35,6 +35,10 @@ void Server::dispatch_command(Client &client, Command &command) {
     talk(client, command);
   } else if (command.type == "INVENTORY") {
     inventory(client, command);
+  } else if (command.type == "TAKE") {
+    take(client, command);
+  } else if (command.type == "DROP") {
+    drop(client, command);
   } else {
     send_unknown_command(client);
   }
@@ -154,8 +158,7 @@ void Server::move(Client &client, Command &command) {
     return;
   }
 
-  // The target must be an exit of the current room, given either as a
-  // direction (RFC: MOVE <direction>) or as the neighbouring room's id.
+  // The target must be an exit of the current room.
   std::string destination{};
   if (world.contains("rooms") && world["rooms"].contains(client.player.room)) {
     const json &room{world["rooms"][client.player.room]};
@@ -200,7 +203,6 @@ void Server::talk(Client &client, Command &command) {
     return;
   }
 
-  // Find the NPC in the player's current room, by id or by display name
   const json *npc{nullptr};
   if (world.contains("rooms") && world.contains("npcs") &&
       world["rooms"].contains(client.player.room)) {
@@ -226,7 +228,6 @@ void Server::talk(Client &client, Command &command) {
     return;
   }
 
-  // Responses are line-oriented: join all dialogue lines on a single line
   std::string dialogue{};
   for (const auto &line : npc->value("dialogue", json::array())) {
     if (!dialogue.empty()) {
@@ -245,6 +246,73 @@ void Server::inventory(Client &client, Command &command) {
     return;
   }
   std::string res{std::format("OK {}\n", json(client.player.inventory).dump())};
+  ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
+}
+
+void Server::load_room_items() {
+  const json &world{world_data()};
+  if (world.is_discarded() || !world.contains("rooms")) {
+    logger.log(LogLevel::Error, "Failed to load room items from world.json");
+    return;
+  }
+  for (const auto &[room_id, room] : world["rooms"].items()) {
+    room_items[room_id] =
+        room.value("items", json::array()).get<std::vector<std::string>>();
+  }
+}
+
+static std::vector<std::string>::iterator
+find_item(std::vector<std::string> &ids, std::string_view target) {
+  const json &items{world_data().value("items", json::object())};
+  return std::ranges::find_if(ids, [&](const std::string &id) {
+    if (iequals(id, target)) {
+      return true;
+    }
+    return items.contains(id) && iequals(items[id].value("name", ""), target);
+  });
+}
+
+void Server::take(Client &client, Command &command) {
+  static constexpr std::string_view not_found{"ERR 404 ITEM_NOT_FOUND\n"};
+  if (command.payload.empty()) {
+    send_unknown_command(client);
+    return;
+  }
+  std::vector<std::string> &here{room_items[client.player.room]};
+  auto item{find_item(here, command.payload)};
+  if (item == here.end()) {
+    ::send(client.fd, not_found.data(), not_found.size(),
+           MSG_DONTWAIT | MSG_NOSIGNAL);
+    logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
+               not_found);
+    return;
+  }
+  std::string res{std::format("OK taken={}\n", *item)};
+  client.player.inventory.push_back(std::move(*item));
+  here.erase(item);
+  ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
+}
+
+void Server::drop(Client &client, Command &command) {
+  static constexpr std::string_view not_held{"ERR 404 ITEM_NOT_IN_INVENTORY\n"};
+  if (command.payload.empty()) {
+    send_unknown_command(client);
+    return;
+  }
+  std::vector<std::string> &held{client.player.inventory};
+  auto item{find_item(held, command.payload)};
+  if (item == held.end()) {
+    ::send(client.fd, not_held.data(), not_held.size(),
+           MSG_DONTWAIT | MSG_NOSIGNAL);
+    logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
+               not_held);
+    return;
+  }
+  std::string res{std::format("OK dropped={}\n", *item)};
+  room_items[client.player.room].push_back(std::move(*item));
+  held.erase(item);
   ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
   logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
 }
