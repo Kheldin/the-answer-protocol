@@ -15,10 +15,11 @@ void WorldController::Init(AssetManager& manager, int screenWidth, int screenHei
         return std::make_unique<InteractiveButton>(pos, zone, dialog);
     };
 
-    _npcButton = makeBtn(1650.0f, 570.0f, "Bienvenue a la salle !\nTe voila inscrit. Va faire un tour au shop !");
+    _npcButton = makeBtn(1650.0f, 570.0f, "Welcome at the gym !\nYou're now sign up, go check up the store ?");
+    _partnerButton = makeBtn(1650.0f, 570.0f, "Hi man, I'm Marco what's up!\n Have a great session.");
     _shopButton = makeBtn(1680.0f, 120.0f, "");
     _fightButton = makeBtn(600.0f, 700.0f, "");
-    _showerButton = makeBtn(50.0f, 440.0f, "Douche prise ! (+30 Energie)");
+    _showerButton = makeBtn(50.0f, 440.0f, "Shower taken ! (+30 Energy)");
 
     _pressButton = makeBtn(680.0f, 110.0f, "");
     _benchButton = makeBtn(200.0f, 130.0f, "");
@@ -59,17 +60,20 @@ void WorldController::Update(
     Rectangle playerHitbox = GetFeetHitbox(_destRec.x, _destRec.y);
 
     bool inReception = (_currentRoom == Rooms::Reception) && canInteract;
+    bool inParking = (_currentRoom == Rooms::Parking) && canInteract;
     bool inLockerRoom = (_currentRoom == Rooms::LockerRoom) && canInteract;
     bool inMuscu = (_currentRoom == Rooms::Muscu) && canInteract;
     bool inCardio = (_currentRoom == Rooms::Cardio) && canInteract;
 
     _npcButton->Update(playerHitbox, inReception);
+    _partnerButton->Update(playerHitbox, inReception);
     _shopButton->Update(playerHitbox, inReception);
     _showerButton->Update(playerHitbox, inLockerRoom);
     _fightButton->Update(playerHitbox, inMuscu);
     _pressButton->Update(playerHitbox, inMuscu);
     _benchButton->Update(playerHitbox, inMuscu);
     _treadmillButton->Update(playerHitbox, inCardio);
+    _partnerButton->Update(playerHitbox, inParking);
 
     // Ramassage des items au sol
     for (size_t i = 0; i < droppedItems.size(); ) {
@@ -115,6 +119,12 @@ void WorldController::Update(
         if (questLog.AdvanceQuest("register_gym", 1)) {
             player.addXp(25);
             sendCmd("quest complete register_gym");
+        }
+    }
+    if (_partnerButton->getIsTalking()) {
+        if (questLog.AdvanceQuest("talk_with_marco", 1)) {
+            player.addXp(10);
+            sendCmd("quest complete talk_with_marco");
         }
     }
 
@@ -244,7 +254,7 @@ void WorldController::HandleRoomTransitions() {
             break;
         case Rooms::Parking:
             if (_destRec.y < 160 && _destRec.x > 1400 && _destRec.x < 1600) { _currentRoom = Rooms::Reception; _destRec.x = 1500; _destRec.y = 600; }
-            _scale = 0.6f;
+            _scale = 0.8f;
             break;
     }
 }
@@ -278,7 +288,10 @@ void WorldController::DrawRoom(int screenWidth, int screenHeight) const {
         case Rooms::Pool:     _pool->draw(); break;
         case Rooms::Sauna:    _sauna->draw(); break;
         case Rooms::Massage:   _massage->draw(); break;
-        case Rooms::Parking:   _parking->draw(); break;
+        case Rooms::Parking:
+            _parking->draw();
+            _partnerButton->Draw(_buttonsTex, _bframeWidth, _bframeHeight, _cropOffset);
+            break;
     }
 }
 
@@ -289,6 +302,7 @@ void WorldController::DrawPlayerAndDialogs(int screenWidth, int screenHeight, bo
     }
     if (drawDialogs) {
         _npcButton->DrawDialog(screenWidth, screenHeight);
+        _partnerButton->DrawDialog(screenWidth, screenHeight);
         _showerButton->DrawDialog(screenWidth, screenHeight);
     }
 }

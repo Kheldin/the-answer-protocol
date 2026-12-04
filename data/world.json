@@ -41,8 +41,8 @@
     "testo": {
       "name": "Testo",
       "description": "Increases attack damage by 25.",
-      "type": "BOOSTER",
-      "value": 25,
+      "type": "CONSUMABLE",
+      "value": 10,
       "obtainable": true,
       "texture": "src/gui/assets/items/testo.png"
     },
@@ -61,8 +61,7 @@
       "role": "quest_giver",
       "description": "Front desk manager.",
       "dialogue": [
-        "Bienvenue a la salle ! Te voila inscrit.",
-        "Va faire un tour au shop ou ramasse de la Whey dans les vestiaires."
+        "Welcome at the gym !\nYou're now sign up, go check up the store ?"
       ],
       "stats": { "hp": 50, "damage": 5 }
     },
@@ -83,6 +82,15 @@
         "Pret a monter sur le ring ?"
       ],
       "stats": { "hp": 100, "damage": 15 }
+    },
+    "partner": {
+      "name": "Marco partner",
+      "role": "quest_giver",
+      "description": "Simple other member.",
+      "dialogue": [
+        "Hi man, I'm Marco what's up!\n Have a great session."
+      ],
+      "stats": { "hp": 100, "damage": 0 }
     }
   },
   "rooms": {

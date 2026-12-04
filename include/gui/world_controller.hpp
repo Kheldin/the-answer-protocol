@@ -24,7 +24,7 @@ public:
     float GetButtonFrameWidth() const { return _bframeWidth; }
     float GetButtonFrameHeight() const { return _bframeHeight; }
     float GetCropOffset() const { return _cropOffset; }
-    bool IsTalking() const { return _npcButton->getIsTalking() || _showerButton->getIsTalking(); }
+    bool IsTalking() const { return _npcButton->getIsTalking() || _showerButton->getIsTalking() || _partnerButton->getIsTalking(); }
 
     void Update(
         int screenWidth,
@@ -33,7 +33,7 @@ public:
         Player& player,
         Inventory& inventory,
         QuestLog& questLog,
-        MiniGames& miniGames,
+        MiniGames& miniGames,   
         std::vector<WorldItem>& droppedItems,
         float& lowEnergyTimer,
         const MiniGames::CommandCallback& sendCmd
@@ -54,7 +54,7 @@ private:
     float _cropOffset{3.0f};
 
     std::unique_ptr<Room> _reception, _lockerRoom, _muscu, _cardio, _pool, _climbing, _sauna, _massage, _parking;
-    std::unique_ptr<InteractiveButton> _npcButton, _shopButton, _fightButton, _showerButton;
+    std::unique_ptr<InteractiveButton> _npcButton, _shopButton, _fightButton, _showerButton, _partnerButton;
     std::unique_ptr<InteractiveButton> _pressButton, _benchButton, _treadmillButton;
 
     Rooms _currentRoom{Rooms::Reception};
