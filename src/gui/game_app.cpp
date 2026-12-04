@@ -388,6 +388,7 @@ void GameApp::Draw() {
         }
     }
 
+    HudRenderer::DrawControlsBox(_screenHeight);
     const auto& pTextures = _manager.getPlayerTextures();
     auto it = pTextures.find("guy_front");
     if (it != pTextures.end() && !_miniGames.IsAnyActive()) {
@@ -402,7 +403,6 @@ void GameApp::Draw() {
 
     HudRenderer::DrawLowEnergyWarning(_screenWidth, _lowEnergyTimer);
     HudRenderer::DrawPlayerHud(_player);
-    HudRenderer::DrawControlsBox(_screenHeight);
 
     _questLog.DrawTracker(_screenWidth);
     HudRenderer::DrawServerStats(_screenWidth, _roomPlayersCount, _serverPlayersCount, _chatChannel);
