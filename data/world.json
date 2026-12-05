@@ -96,10 +96,9 @@
   "rooms": {
     "reception": {
       "name": "Reception",
-      "neighbors": ["Locker_Room", "Muscu"],
       "description": "Main entrance of the gym with front desk and supplement shop.",
       "background": "src/gui/assets/background/reception.png",
-      "exits": { "west": "locker_room", "east": "muscu" },
+      "exits": { "west": "locker_room", "east": "muscu", "south": "parking" },
       "npcs": ["receptionist", "coach_shop"],
       "items": [],
       "hitboxes": [
@@ -114,7 +113,6 @@
     },
     "locker_room": {
       "name": "Locker_Room",
-      "neighbors": ["Pool", "Reception"],
       "description": "Changing room with showers and lockers.",
       "background": "src/gui/assets/background/lockerroom.png",
       "exits": { "east": "reception", "west": "pool" },
@@ -124,7 +122,6 @@
     },
     "pool": {
       "name": "Pool",
-      "neighbors": ["Climbing Wall", "Locker_Room"],
       "description": "25-meter lap pool for active recovery.",
       "background": "src/gui/assets/background/pool.png",
       "exits": { "east": "locker_room", "west": "climbing" },
@@ -134,7 +131,6 @@
     },
     "climbing": {
       "name": "Climbing Wall",
-      "neighbors": ["Sauna", "Pool"],
       "description": "Bouldering and high-wall climbing area.",
       "background": "src/gui/assets/background/climbing.png",
       "exits": { "east": "pool", "west": "sauna" },
@@ -144,7 +140,6 @@
     },
     "sauna": {
       "name": "Sauna",
-      "neighbors": ["Massage", "Climbing Wall"],
       "description": "85C dry sauna for post-workout recovery.",
       "background": "src/gui/assets/background/sauna.png",
       "exits": { "east": "climbing", "south": "cardio", "west": "massage" },
@@ -154,7 +149,6 @@
     },
     "massage": {
       "name": "Massage",
-      "neighbors": ["Cardio", "Sauna"],
       "description": "Optional quiet recovery room off the sauna.",
       "background": "src/gui/assets/background/masage.png",
       "exits": { "east": "sauna" },
@@ -164,7 +158,6 @@
     },
     "cardio": {
       "name": "Cardio",
-      "neighbors": ["Muscu", "Massage"],
       "description": "Treadmills and assault bikes.",
       "background": "src/gui/assets/background/cardio.png",
       "exits": { "north": "sauna", "west": "muscu" },
@@ -174,7 +167,6 @@
     },
     "muscu": {
       "name": "Muscu",
-      "neighbors": ["Reception", "Cardio"],
       "description": "Bench presses, squat racks and sparring ring.",
       "background": "src/gui/assets/background/muscu.png",
       "exits": { "west": "reception", "east": "cardio" },
@@ -184,7 +176,6 @@
     },
     "parking": {
       "name": "Parking",
-      "neighbors": ["Reception"],
       "description": "Outside parking",
       "background": "src/gui/assets/background/parking.png",
       "exits": { "front": "reception" },
@@ -200,6 +191,7 @@
       "description": "Talk to the receptionist to register.",
       "type": "TALK",
       "target": "receptionist",
+      "giver": "receptionist",
       "reward_xp": 25
     },
     {
@@ -208,6 +200,7 @@
       "description": "Obtain Whey Protein.",
       "type": "TAKE",
       "target": "whey",
+      "giver": "receptionist",
       "reward_xp": 30
     },
     {
@@ -216,6 +209,7 @@
       "description": "Defeat the sparring partner in Muscu.",
       "type": "ATTACK",
       "target": "sparring_partner",
+      "giver": "partner",
       "reward_xp": 100
     }
   ]
