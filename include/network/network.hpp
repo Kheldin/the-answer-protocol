@@ -98,6 +98,7 @@ private:
   void talk(Client &client, Command &command);
   void inventory(Client &client, Command &command);
   void look(Client &client, Command &command);
+  void status(Client &client, Command &command);
   void take(Client &client, Command &command);
   void drop(Client &client, Command &command);
   void load_room_items();

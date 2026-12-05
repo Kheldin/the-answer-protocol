@@ -25,6 +25,8 @@ void Server::dispatch_command(Client &client, Command &command) {
     connect(client, command);
   } else if (command.type == "QUIT") {
     quit(client, command);
+  } else if (command.type == "STATUS") {
+    status(client, command);
   } else if (command.type == "LOOK") {
     look(client, command);
   } else if (command.type == "WHO") {
@@ -356,6 +358,23 @@ void Server::look(Client &client, Command &command) {
                              {"items", room_items[room_id]},
                              {"npcs", room.value("npcs", json::array())}};
 
+  std::string msg{std::format("OK {}\n", res.dump())};
+  ::send(client.fd, msg.data(), msg.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, msg);
+}
+
+void Server::status(Client &client, Command &command) {
+  if (!command.payload.empty()) {
+    send_unknown_command(client);
+    return;
+  }
+  // HP is the player's energy (items restore "HP / Energy"). The RFC leaves
+  // status values to implementers: "healthy", or "ko" once out of energy.
+  const Player &player{client.player};
+  nlohmann::ordered_json res{
+      {"hp", player.getEnergy()},
+      {"max_hp", player.getMaxEnergy()},
+      {"status", player.getEnergy() > 0 ? "healthy" : "ko"}};
   std::string msg{std::format("OK {}\n", res.dump())};
   ::send(client.fd, msg.data(), msg.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
   logger.log(LogLevel::Info, "Player {}: {}", client.player.username, msg);
