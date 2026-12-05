@@ -25,6 +25,14 @@ struct Fight {
   int npc_hp{};
 };
 
+// A quest the player accepted (data in world.json "quests")
+struct QuestProgress {
+  std::string id{};
+  int progress{};
+  int goal{1};
+  bool completed{};
+};
+
 class Client {
 public:
   explicit Client(int p_fd, std::string p_ipv4) {
@@ -42,6 +50,7 @@ public:
   ConState state{ConState::Connected};
   Player player{};
   Fight fight{};
+  std::vector<QuestProgress> quests{}; // in the order they were accepted
   std::string ip{};
 
 private:
@@ -108,6 +117,10 @@ private:
   void look(Client &client, Command &command);
   void status(Client &client, Command &command);
   void attack(Client &client, Command &command);
+  void quest(Client &client, Command &command);
+  void quests(Client &client, Command &command);
+  void advance_quests(Client &client, std::string_view type,
+                      std::string_view target);
   void take(Client &client, Command &command);
   void drop(Client &client, Command &command);
   void load_room_items();

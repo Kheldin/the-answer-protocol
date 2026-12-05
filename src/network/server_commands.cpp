@@ -36,8 +36,7 @@ bool iequals(std::string_view a, std::string_view b) {
 
 // Find an NPC present in `room_id` by its id or display name
 // (case-insensitive). Returns nullptr if it is not there; sets `id_out`.
-const json *find_npc_in_room(const json &world,
-                             const std::string &room_id,
+const json *find_npc_in_room(const json &world, const std::string &room_id,
                              std::string_view target, std::string &id_out) {
   if (!world.contains("rooms") || !world.contains("npcs") ||
       !world["rooms"].contains(room_id)) {
@@ -70,6 +69,21 @@ std::vector<std::string>::iterator find_item(std::vector<std::string> &ids,
   });
 }
 
+// Find a quest of world.json by its id. Iterates world["quests"] itself:
+// world.value("quests", ...) would return a copy, and the pointer returned
+// here would dangle once that copy is destroyed.
+const json *find_quest(const json &world, std::string_view id) {
+  if (!world.contains("quests")) {
+    return nullptr;
+  }
+  for (const auto &quest : world["quests"]) {
+    if (quest.value("id", "") == id) {
+      return &quest;
+    }
+  }
+  return nullptr;
+}
+
 } // namespace
 
 void Server::dispatch_command(Client &client, Command &command) {
@@ -82,6 +96,10 @@ void Server::dispatch_command(Client &client, Command &command) {
     connect(client, command);
   } else if (command.type == "QUIT") {
     quit(client, command);
+  } else if (command.type == "QUEST") {
+    quest(client, command);
+  } else if (command.type == "QUESTS") {
+    quests(client, command);
   } else if (command.type == "ATTACK") {
     attack(client, command);
   } else if (command.type == "STATUS") {
@@ -254,8 +272,7 @@ void Server::talk(Client &client, Command &command) {
   }
 
   std::string npc_id{};
-  const json *npc{
-      find_npc_in_room(world, client.player.room, target, npc_id)};
+  const json *npc{find_npc_in_room(world, client.player.room, target, npc_id)};
 
   if (npc == nullptr) {
     ::send(client.fd, npc_not_found.data(), npc_not_found.size(),
@@ -279,6 +296,7 @@ void Server::talk(Client &client, Command &command) {
   std::string res{std::format("OK {}\n", dialogue)};
   ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
   logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
+  advance_quests(client, "TALK", npc_id);
 }
 
 void Server::inventory(Client &client, Command &command) {
@@ -323,6 +341,7 @@ void Server::take(Client &client, Command &command) {
   here.erase(item);
   ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
   logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
+  advance_quests(client, "TAKE", client.player.inventory.back());
 }
 
 void Server::drop(Client &client, Command &command) {
@@ -460,6 +479,7 @@ void Server::attack(Client &client, Command &command) {
   if (fight.npc_hp == 0) {
     result = "victory";
     player.addXp(victory_xp);
+    advance_quests(client, "ATTACK", npc_id);
   } else {
     player.consumeEnergy(stats.value("damage", 0));
     if (!player.hasEnergy()) {
@@ -475,11 +495,118 @@ void Server::attack(Client &client, Command &command) {
     fight = {};
   }
   if (result == "defeat") {
-    // No healing on the server yet: recover instead of staying stuck at 0
     player.restoreEnergy(player.getMaxEnergy());
   }
 
   std::string msg{std::format("OK {}\n", res.dump())};
   ::send(client.fd, msg.data(), msg.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
   logger.log(LogLevel::Info, "Player {}: {}", client.player.username, msg);
+}
+
+void Server::quest(Client &client, Command &command) {
+  static constexpr std::string_view npc_not_found{"ERR 404 NPC_NOT_FOUND\n"};
+  static constexpr std::string_view no_quest{"ERR 406 NO_QUEST_AVAILABLE\n"};
+  static constexpr std::string_view load_failed{"ERR 902 DATA_LOAD_FAILED\n"};
+  if (command.payload.empty()) {
+    send_unknown_command(client);
+    return;
+  }
+  const json &world{world_data()};
+  if (world.is_discarded()) {
+    logger.log(LogLevel::Error, load_failed);
+    ::send(client.fd, load_failed.data(), load_failed.size(),
+           MSG_NOSIGNAL | MSG_DONTWAIT);
+    return;
+  }
+  std::string npc_id{};
+  if (find_npc_in_room(world, client.player.room, command.payload, npc_id) ==
+      nullptr) {
+    ::send(client.fd, npc_not_found.data(), npc_not_found.size(),
+           MSG_DONTWAIT | MSG_NOSIGNAL);
+    logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
+               npc_not_found);
+    return;
+  }
+
+  // The NPC's quests form a chain, in world.json order: show the one in
+  // progress, otherwise hand out the first one not accepted yet.
+  const json *offered{nullptr};
+  std::string_view status{"available"};
+  for (const auto &candidate : world.value("quests", json::array())) {
+    if (candidate.value("giver", "") != npc_id) {
+      continue;
+    }
+    const std::string id{candidate.value("id", "")};
+    auto taken{std::ranges::find(client.quests, id, &QuestProgress::id)};
+    if (taken == client.quests.end()) {
+      client.quests.push_back(
+          {.id = id, .progress = 0, .goal = candidate.value("count", 1)});
+      offered = find_quest(world, id);
+      break;
+    }
+    if (!taken->completed) {
+      offered = find_quest(world, id);
+      status = "active";
+      break;
+    }
+  }
+  if (offered == nullptr) {
+    ::send(client.fd, no_quest.data(), no_quest.size(),
+           MSG_DONTWAIT | MSG_NOSIGNAL);
+    logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
+               no_quest);
+    return;
+  }
+
+  nlohmann::ordered_json res{
+      {"quest_id", offered->value("id", "")},
+      {"description", offered->value("description", "")},
+      {"reward", std::format("{} XP", offered->value("reward_xp", 0))},
+      {"status", status}};
+  std::string msg{std::format("OK {}\n", res.dump())};
+  ::send(client.fd, msg.data(), msg.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, msg);
+}
+
+void Server::quests(Client &client, Command &command) {
+  if (!command.payload.empty()) {
+    send_unknown_command(client);
+    return;
+  }
+  nlohmann::ordered_json res = nlohmann::ordered_json::array();
+  for (const QuestProgress &quest : client.quests) {
+    if (quest.completed) {
+      res.push_back({{"quest_id", quest.id}, {"status", "completed"}});
+    } else {
+      res.push_back(
+          {{"quest_id", quest.id},
+           {"status", "active"},
+           {"progress", std::format("{}/{}", quest.progress, quest.goal)}});
+    }
+  }
+  std::string msg{std::format("OK {}\n", res.dump())};
+  ::send(client.fd, msg.data(), msg.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, msg);
+}
+
+// Called after a successful TALK, TAKE or ATTACK victory: advance the
+// player's active quests whose objective matches, and give the XP reward
+// when one is completed.
+void Server::advance_quests(Client &client, std::string_view type,
+                            std::string_view target) {
+  const json &world{world_data()};
+  for (QuestProgress &quest : client.quests) {
+    const json *data{find_quest(world, quest.id)};
+    if (quest.completed || data == nullptr || data->value("type", "") != type ||
+        data->value("target", "") != target) {
+      continue;
+    }
+    ++quest.progress;
+    if (quest.progress >= quest.goal) {
+      quest.completed = true;
+      client.player.addXp(data->value("reward_xp", 0));
+      logger.log(LogLevel::Info, "Player {}: completed quest {}",
+                 client.player.username, quest.id);
+    }
+  }
 }
