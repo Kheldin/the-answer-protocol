@@ -18,6 +18,13 @@ constexpr int MAX_CLIENTS_IN_QUEUE{5};
 static constexpr std::string_view not_in_group{"ERR 401 NOT_IN_GROUP\n"};
 
 enum class ConState { Disconnected, Connected, Authenticated, Terminated };
+
+// A player's ongoing fight: each player fights their own copy of the NPC
+struct Fight {
+  std::string npc_id{}; // empty when not fighting
+  int npc_hp{};
+};
+
 class Client {
 public:
   explicit Client(int p_fd, std::string p_ipv4) {
@@ -34,6 +41,7 @@ public:
   std::string buffer{};
   ConState state{ConState::Connected};
   Player player{};
+  Fight fight{};
   std::string ip{};
 
 private:
@@ -98,6 +106,8 @@ private:
   void talk(Client &client, Command &command);
   void inventory(Client &client, Command &command);
   void look(Client &client, Command &command);
+  void status(Client &client, Command &command);
+  void attack(Client &client, Command &command);
   void take(Client &client, Command &command);
   void drop(Client &client, Command &command);
   void load_room_items();
