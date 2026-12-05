@@ -15,6 +15,63 @@
 #include <utility>
 using nlohmann::json;
 
+// Helpers private to this file (internal linkage)
+namespace {
+
+// data/world.json, parsed once on first use (is_discarded() if it failed)
+const json &world_data() {
+  static const json data = [] {
+    std::ifstream file("data/world.json");
+    return json::parse(file, nullptr, false);
+  }();
+  return data;
+}
+
+// Case-insensitive string comparison (ASCII)
+bool iequals(std::string_view a, std::string_view b) {
+  return std::ranges::equal(a, b, [](unsigned char x, unsigned char y) {
+    return std::tolower(x) == std::tolower(y);
+  });
+}
+
+// Find an NPC present in `room_id` by its id or display name
+// (case-insensitive). Returns nullptr if it is not there; sets `id_out`.
+const json *find_npc_in_room(const json &world,
+                             const std::string &room_id,
+                             std::string_view target, std::string &id_out) {
+  if (!world.contains("rooms") || !world.contains("npcs") ||
+      !world["rooms"].contains(room_id)) {
+    return nullptr;
+  }
+  const json &room{world["rooms"][room_id]};
+  for (const auto &npc_id : room.value("npcs", json::array())) {
+    const std::string id{npc_id.get<std::string>()};
+    if (!world["npcs"].contains(id)) {
+      continue;
+    }
+    const json &candidate{world["npcs"][id]};
+    if (iequals(id, target) || iequals(candidate.value("name", ""), target)) {
+      id_out = id;
+      return &candidate;
+    }
+  }
+  return nullptr;
+}
+
+// Find an item among `ids` by its id or display name (case-insensitive)
+std::vector<std::string>::iterator find_item(std::vector<std::string> &ids,
+                                             std::string_view target) {
+  const json &items{world_data().value("items", json::object())};
+  return std::ranges::find_if(ids, [&](const std::string &id) {
+    if (iequals(id, target)) {
+      return true;
+    }
+    return items.contains(id) && iequals(items[id].value("name", ""), target);
+  });
+}
+
+} // namespace
+
 void Server::dispatch_command(Client &client, Command &command) {
   if ((command.type != "CONNECT" && command.type != "QUIT") &&
       client.state != ConState::Authenticated) {
@@ -25,6 +82,8 @@ void Server::dispatch_command(Client &client, Command &command) {
     connect(client, command);
   } else if (command.type == "QUIT") {
     quit(client, command);
+  } else if (command.type == "ATTACK") {
+    attack(client, command);
   } else if (command.type == "STATUS") {
     status(client, command);
   } else if (command.type == "LOOK") {
@@ -121,20 +180,6 @@ void Server::who(Client &client, Command &command) {
   logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
 }
 
-static const json &world_data() {
-  static const json data = [] {
-    std::ifstream file("data/world.json");
-    return json::parse(file, nullptr, false);
-  }();
-  return data;
-}
-
-static bool iequals(std::string_view a, std::string_view b) {
-  return std::ranges::equal(a, b, [](unsigned char x, unsigned char y) {
-    return std::tolower(x) == std::tolower(y);
-  });
-}
-
 void Server::move(Client &client, Command &command) {
   std::string_view target{command.payload};
   static constexpr std::string_view already_in_room{
@@ -184,6 +229,7 @@ void Server::move(Client &client, Command &command) {
     return;
   }
   client.player.room = std::move(destination);
+  client.fight = {}; // leaving the room ends the fight (flee)
   std::string res{std::format("OK room={}\n", client.player.room)};
   ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
   logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
@@ -207,22 +253,9 @@ void Server::talk(Client &client, Command &command) {
     return;
   }
 
-  const json *npc{nullptr};
-  if (world.contains("rooms") && world.contains("npcs") &&
-      world["rooms"].contains(client.player.room)) {
-    const json &room{world["rooms"][client.player.room]};
-    for (const auto &npc_id : room.value("npcs", json::array())) {
-      const std::string id{npc_id.get<std::string>()};
-      if (!world["npcs"].contains(id)) {
-        continue;
-      }
-      const json &candidate{world["npcs"][id]};
-      if (iequals(id, target) || iequals(candidate.value("name", ""), target)) {
-        npc = &candidate;
-        break;
-      }
-    }
-  }
+  std::string npc_id{};
+  const json *npc{
+      find_npc_in_room(world, client.player.room, target, npc_id)};
 
   if (npc == nullptr) {
     ::send(client.fd, npc_not_found.data(), npc_not_found.size(),
@@ -239,6 +272,10 @@ void Server::talk(Client &client, Command &command) {
     }
     dialogue += line.get<std::string>();
   }
+  // The reply must stay on one line: a newline in the data would be read by
+  // the client as the start of a separate message.
+  std::ranges::replace(dialogue, '\n', ' ');
+  std::ranges::replace(dialogue, '\r', ' ');
   std::string res{std::format("OK {}\n", dialogue)};
   ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
   logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
@@ -264,17 +301,6 @@ void Server::load_room_items() {
     room_items[room_id] =
         room.value("items", json::array()).get<std::vector<std::string>>();
   }
-}
-
-static std::vector<std::string>::iterator
-find_item(std::vector<std::string> &ids, std::string_view target) {
-  const json &items{world_data().value("items", json::object())};
-  return std::ranges::find_if(ids, [&](const std::string &id) {
-    if (iequals(id, target)) {
-      return true;
-    }
-    return items.contains(id) && iequals(items[id].value("name", ""), target);
-  });
 }
 
 void Server::take(Client &client, Command &command) {
@@ -375,6 +401,84 @@ void Server::status(Client &client, Command &command) {
       {"hp", player.getEnergy()},
       {"max_hp", player.getMaxEnergy()},
       {"status", player.getEnergy() > 0 ? "healthy" : "ko"}};
+  std::string msg{std::format("OK {}\n", res.dump())};
+  ::send(client.fd, msg.data(), msg.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, msg);
+}
+
+void Server::attack(Client &client, Command &command) {
+  static constexpr std::string_view npc_not_found{"ERR 404 NPC_NOT_FOUND\n"};
+  static constexpr std::string_view not_hostile{"ERR 405 NPC_NOT_HOSTILE\n"};
+  static constexpr std::string_view load_failed{"ERR 902 DATA_LOAD_FAILED\n"};
+  // Same numbers as the GUI fight mini-game
+  static constexpr int base_damage{35};
+  static constexpr int victory_xp{100};
+
+  if (command.payload.empty()) {
+    send_unknown_command(client);
+    return;
+  }
+  const json &world{world_data()};
+  if (world.is_discarded()) {
+    logger.log(LogLevel::Error, load_failed);
+    ::send(client.fd, load_failed.data(), load_failed.size(),
+           MSG_NOSIGNAL | MSG_DONTWAIT);
+    return;
+  }
+
+  std::string npc_id{};
+  const json *npc{
+      find_npc_in_room(world, client.player.room, command.payload, npc_id)};
+  if (npc == nullptr) {
+    ::send(client.fd, npc_not_found.data(), npc_not_found.size(),
+           MSG_DONTWAIT | MSG_NOSIGNAL);
+    logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
+               npc_not_found);
+    return;
+  }
+  if (npc->value("role", "") != "enemy") {
+    ::send(client.fd, not_hostile.data(), not_hostile.size(),
+           MSG_DONTWAIT | MSG_NOSIGNAL);
+    logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
+               not_hostile);
+    return;
+  }
+
+  const json stats = npc->value("stats", json::object());
+  Player &player{client.player};
+  Fight &fight{client.fight};
+  if (fight.npc_id != npc_id) { // new fight: the NPC starts at full HP
+    fight.npc_id = npc_id;
+    fight.npc_hp = stats.value("hp", 1);
+  }
+
+  // One ATTACK is one round: the player hits, then the NPC hits back if it
+  // is still standing.
+  const int damage{base_damage + player.getBonusDamage()};
+  fight.npc_hp = std::max(0, fight.npc_hp - damage);
+  std::string_view result{"combat"};
+  if (fight.npc_hp == 0) {
+    result = "victory";
+    player.addXp(victory_xp);
+  } else {
+    player.consumeEnergy(stats.value("damage", 0));
+    if (!player.hasEnergy()) {
+      result = "defeat";
+    }
+  }
+
+  nlohmann::ordered_json res{{"attacker_hp", player.getEnergy()},
+                             {"target_hp", fight.npc_hp},
+                             {"damage", damage},
+                             {"status", result}};
+  if (result != "combat") {
+    fight = {};
+  }
+  if (result == "defeat") {
+    // No healing on the server yet: recover instead of staying stuck at 0
+    player.restoreEnergy(player.getMaxEnergy());
+  }
+
   std::string msg{std::format("OK {}\n", res.dump())};
   ::send(client.fd, msg.data(), msg.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
   logger.log(LogLevel::Info, "Player {}: {}", client.player.username, msg);
