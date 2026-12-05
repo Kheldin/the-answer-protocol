@@ -12,7 +12,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
-#define BUFFER_SIZE 22 // 1023 "effective" bytes to keep the 1024th for the \0
+#define BUFFER_SIZE 1023 // 1023 "effective" bytes to keep the 1024th for the \0
 
 constexpr int MAX_CLIENTS_IN_QUEUE{5};
 static constexpr std::string_view not_in_group{"ERR 401 NOT_IN_GROUP\n"};
@@ -73,6 +73,7 @@ public:
   Logger logger{"logfile"};
   std::unordered_map<int, Client> clients{};
   std::unordered_map<std::string, Group> groups{};
+  std::unordered_map<std::string, std::vector<std::string>> room_items{};
 
 private:
   void accept_new_client();
@@ -95,4 +96,9 @@ private:
   void leave_group(Client &client);
   void move(Client &client, Command &command);
   void talk(Client &client, Command &command);
+  void inventory(Client &client, Command &command);
+  void look(Client &client, Command &command);
+  void take(Client &client, Command &command);
+  void drop(Client &client, Command &command);
+  void load_room_items();
 };
