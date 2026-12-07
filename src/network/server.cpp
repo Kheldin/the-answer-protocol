@@ -94,8 +94,8 @@ void Server::remove_client(int fd) {
   std::vector<std::string> &room{room_items[player.room]};
   room.insert(room.end(), player.inventory.begin(), player.inventory.end());
   player.inventory.clear();
-  if (!clients.at(fd).player.group.empty()) {
-    groups.at(clients.at(fd).player.group).members_fd.erase(fd);
+  if (!player.group.empty()) {
+    remove_from_group(clients.at(fd));
   }
   clients.erase(fd);
 }
@@ -224,9 +224,7 @@ bool Server::receive_msg(int fd) {
   errno = 0;
   check = ::recv(clients.at(fd).fd, buffer, sizeof(buffer), MSG_DONTWAIT);
   if (check == 0) {
-    if (!client.player.group.empty()) {
-      groups.at(client.player.group).members_fd.erase(fd);
-    }
+    // remove_client() takes the player out of their group
     return (false);
   } else if (check < 0) {
     // We have to check these errors even if check event with poll() because of
@@ -242,8 +240,8 @@ bool Server::receive_msg(int fd) {
     process_msg(clients.at(fd));
   }
   // Print every fd in all groups
-  for (const auto &[name, group] : groups) {
-    std::println("{} {}", group.name, group.members_fd);
+  for (const auto &[id, group] : groups) {
+    std::println("{} {}", group.id, group.members_fd);
   }
   return (true);
 }
