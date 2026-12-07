@@ -25,15 +25,15 @@ void WorldController::Init(AssetManager& manager, int screenWidth, int screenHei
     _benchButton = makeBtn(200.0f, 130.0f, "");
     _treadmillButton = makeBtn(500.0f, 450.0f, "");
 
-    _reception = std::make_unique<Room>(manager.getReceptionTextures(), manager.getReceptionTexturesPositions(), manager.getReceptionHitboxes());
-    _lockerRoom = std::make_unique<Room>(manager.getLockerRoomTextures(), manager.getLockerRoomTexturesPositions(), manager.getLockerRoomHitboxes());
-    _muscu = std::make_unique<Room>(manager.getMuscuTextures(), manager.getMuscuTexturesPositions(), manager.getMuscuHitboxes());
-    _cardio = std::make_unique<Room>(manager.getCardioTextures(), manager.getCardioTexturesPositions(), manager.getCardioHitboxes());
-    _pool = std::make_unique<Room>(manager.getPoolTexture(), manager.getCardioTexturesPositions(), manager.getCardioHitboxes());
-    _climbing = std::make_unique<Room>(manager.getClimbingTexture(), manager.getCardioTexturesPositions(), manager.getCardioHitboxes());
-    _sauna = std::make_unique<Room>(manager.getSaunaTexture(), manager.getCardioTexturesPositions(), manager.getCardioHitboxes());
-    _massage = std::make_unique<Room>(manager.getMassageTexture(), manager.getCardioTexturesPositions(), manager.getCardioHitboxes());
-    _parking = std::make_unique<Room>(manager.getParkingTexture(), manager.getCardioTexturesPositions(), manager.getCardioHitboxes());
+    _reception = std::make_unique<Room>(manager.getReceptionTextures(), manager.getReceptionHitboxes());
+    _lockerRoom = std::make_unique<Room>(manager.getLockerRoomTextures(), manager.getLockerRoomHitboxes());
+    _muscu = std::make_unique<Room>(manager.getMuscuTextures(), manager.getMuscuHitboxes());
+    _cardio = std::make_unique<Room>(manager.getCardioTextures(), manager.getCardioHitboxes());
+    _pool = std::make_unique<Room>(manager.getPoolTexture(), manager.getPoolHitboxes());
+    _climbing = std::make_unique<Room>(manager.getClimbingTexture(), manager.getClimbingHitboxes());
+    _sauna = std::make_unique<Room>(manager.getSaunaTexture(), manager.getSaunaHitboxes());
+    _massage = std::make_unique<Room>(manager.getMassageTexture(), manager.getMassageHitboxes());
+    _parking = std::make_unique<Room>(manager.getParkingTexture(), manager.getParkingHitboxes());
 
     float initW = ((float)_currentGuy.width / 2.0f) * _scale;
     float initH = (float)_currentGuy.height * _scale;

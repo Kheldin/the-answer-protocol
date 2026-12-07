@@ -7,7 +7,6 @@
 class Room {
 public:
     Room(std::unordered_map<std::string, Texture2D> room_textures,
-         std::unordered_map<std::string, Vector2> textures_positions,
          std::vector<Rectangle> room_hitboxes);
          
     ~Room() = default;
@@ -18,6 +17,5 @@ public:
 
 private:
     std::unordered_map<std::string, Texture2D> textures {};
-    std::unordered_map<std::string, Vector2> tpositions {};
     std::vector<Rectangle> hitboxes {};
 };
