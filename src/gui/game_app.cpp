@@ -35,6 +35,7 @@ bool GameApp::Init(const std::string& ip, int port, const std::string& username)
     _cli->sendToServer("CONNECT " + username);
     _cli->sendToServer("LOOK");
     _cli->sendToServer("WHO");
+    _cli->sendToServer("INVENTORY");
 
     std::string connMsg = "Connecte au serveur " + ip + ":" + std::to_string(port);
     pushServerLog(connMsg);
@@ -66,7 +67,9 @@ void GameApp::sendNetworkCommand(const std::string& cmd) {
 
     if (cmd.rfind("say ", 0) == 0) {
         std::string msg = cmd.substr(4);
-        _chatBox.AddMessage("[" + _chatChannel + "] " + _player.getName(), msg, WHITE);
+        ChatTab tab = (_chatChannel == "ROOM") ? ChatTab::ROOM :
+                      (_chatChannel == "GROUP") ? ChatTab::GROUP : ChatTab::GLOBAL;
+        _chatBox.AddMessage(tab, _player.getName(), msg, WHITE);
         serverCmd = "CHAT " + _chatChannel + " " + msg;
     } else if (cmd.rfind("whisper ", 0) == 0) {
         serverCmd = "CHAT GROUP " + cmd.substr(8);
@@ -80,13 +83,19 @@ void GameApp::sendNetworkCommand(const std::string& cmd) {
         serverCmd = "STATUS";
     } else if (cmd.rfind("quest complete ", 0) == 0) {
         serverCmd = "QUEST " + cmd.substr(15);
+    } else if (cmd == "QUIT") {
+        _showQuitConfirm = true;
+        return;
     }
 
     pushServerLog("-> " + serverCmd);
 
     if (_cli && _cli->isConnected()) {
         _cli->sendToServer(serverCmd);
-        if (serverCmd.rfind("TAKE ", 0) == 0 || serverCmd.rfind("DROP ", 0) == 0 || serverCmd.rfind("MOVE ", 0) == 0) {
+        if (serverCmd.rfind("TAKE ", 0) == 0 || serverCmd.rfind("DROP ", 0) == 0) {
+            _cli->sendToServer("LOOK");
+            _cli->sendToServer("INVENTORY");
+        } else if (serverCmd.rfind("MOVE ", 0) == 0) {
             _cli->sendToServer("LOOK");
             _cli->sendToServer("WHO");
         }
@@ -108,10 +117,47 @@ Rooms GameApp::parseProtocolRoom(const std::string& roomName) {
 void GameApp::handleJsonResponse(const std::string& jsonStr) {
     try {
         JsonValue j = JsonValue::parse(jsonStr);
+
+        if (j.isArray()) {
+            _inventory->Clear();
+            for (const auto& entry : j.asArray()) {
+                std::string raw = entry.isString() ? entry.asString() : entry["id"].asString("whey");
+                const ItemMeta* meta = _manager.getItemMeta(raw);
+                if (meta) {
+                    ItemType t = (meta->type == "BOOSTER") ? ItemType::BOOSTER : ItemType::CONSUMABLE;
+                    _inventory->AddItem(Item(meta->name, t, meta->texture, meta->value, 1));
+                } else {
+                    _inventory->AddItem(Item(raw, ItemType::CONSUMABLE, _manager.getWheyTexture(), 20, 1));
+                }
+            }
+            return;
+        }
+
         if (!j.isObject()) return;
 
         if (j.contains("room") && j["room"].isObject()) {
             Rooms curRoom = _world.GetCurrentRoom();
+            const JsonValue& rObj = j["room"];
+
+            if (rObj.contains("name") && rObj["name"].isString()) {
+                _roomTitle = rObj["name"].asString();
+            }
+            if (rObj.contains("description") && rObj["description"].isString()) {
+                _roomDesc = rObj["description"].asString();
+            }
+            if (rObj.contains("exits")) {
+                _roomExits.clear();
+                if (rObj["exits"].isArray()) {
+                    for (const auto& ex : rObj["exits"].asArray()) {
+                        if (ex.isString()) _roomExits.push_back(ex.asString());
+                    }
+                } else if (rObj["exits"].isObject()) {
+                    const char* dirs[] = { "north", "south", "east", "west", "up", "down" };
+                    for (const char* d : dirs) {
+                        if (rObj["exits"].contains(d)) _roomExits.push_back(d);
+                    }
+                }
+            }
 
             if (j.contains("items") && j["items"].isArray()) {
                 _droppedItems.erase(
@@ -192,15 +238,33 @@ void GameApp::pollServerMessages() {
             std::string payload = line.substr(3);
             if (!payload.empty() && (payload[0] == '{' || payload[0] == '[')) {
                 handleJsonResponse(payload);
+            } else if (payload.rfind("taken=", 0) == 0 || payload.rfind("dropped=", 0) == 0) {
+                _cli->sendToServer("LOOK");
+                _cli->sendToServer("INVENTORY");
             }
         } else if (line.rfind("ERR ", 0) == 0) {
             _chatBox.AddSystemMessage("Erreur serveur : " + line);
         } else if (line.rfind("EVT GLOBAL CHAT ", 0) == 0) {
-            _chatBox.AddMessage("[GLOBAL]", line.substr(16), WHITE);
+            std::string rest = line.substr(16);
+            size_t sp = rest.find(' ');
+            if (sp != std::string::npos)
+                _chatBox.AddMessage(ChatTab::GLOBAL, rest.substr(0, sp), rest.substr(sp + 1), WHITE);
+            else
+                _chatBox.AddMessage(ChatTab::GLOBAL, "GLOBAL", rest, WHITE);
         } else if (line.rfind("EVT ROOM CHAT ", 0) == 0) {
-            _chatBox.AddMessage("[ROOM]", line.substr(14), SKYBLUE);
+            std::string rest = line.substr(14);
+            size_t sp = rest.find(' ');
+            if (sp != std::string::npos)
+                _chatBox.AddMessage(ChatTab::ROOM, rest.substr(0, sp), rest.substr(sp + 1), SKYBLUE);
+            else
+                _chatBox.AddMessage(ChatTab::ROOM, "ROOM", rest, SKYBLUE);
         } else if (line.rfind("EVT GROUP CHAT ", 0) == 0) {
-            _chatBox.AddMessage("[GROUP]", line.substr(15), GREEN);
+            std::string rest = line.substr(15);
+            size_t sp = rest.find(' ');
+            if (sp != std::string::npos)
+                _chatBox.AddMessage(ChatTab::GROUP, rest.substr(0, sp), rest.substr(sp + 1), GREEN);
+            else
+                _chatBox.AddMessage(ChatTab::GROUP, "GROUP", rest, GREEN);
         } else if (line.rfind("EVT ROOM PRESENCE ENTER ", 0) == 0) {
             std::string user = line.substr(24);
             if (user != _player.getName()) {
@@ -311,8 +375,9 @@ void GameApp::Update(float dt) {
     auto sendCb = [this](const std::string& c) { sendNetworkCommand(c); };
 
     bool canInteractUi = !_miniGames.IsAnyActive() && !_inventory->IsOpen() && !_questLog.IsOpen() && !_world.IsTalking();
-    std::string chatCmd = _chatBox.Update(canInteractUi);
-    if (!chatCmd.empty()) sendNetworkCommand(chatCmd);
+    if (canInteractUi || _chatBox.IsFocused()) {
+        _chatBox.Update(sendCb);
+    }
 
     bool isChatFocused = _chatBox.IsFocused();
     if (!isChatFocused && canInteractUi) {
@@ -397,19 +462,46 @@ void GameApp::Draw() {
 
     _miniGames.Draw(_screenWidth, _screenHeight, _player);
 
-    if (!_miniGames.IsAnyActive()) {
-        _world.DrawPlayerAndDialogs(_screenWidth, _screenHeight, _miniGames.IsExercising(), true);
-    }
-
     HudRenderer::DrawLowEnergyWarning(_screenWidth, _lowEnergyTimer);
     HudRenderer::DrawPlayerHud(_player);
+
+    // Barre des commandes globales RFC (les actions en jeu envoient MOVE, TALK, TAKE, DROP, ATTACK, QUEST)
+    {
+        const char* actions[] = { "LOOK", "STATUS", "QUESTS", "WHO", "GROUP", "QUIT" };
+        const float btnW = 78.0f;
+        const float btnH = 30.0f;
+        const float gap = 6.0f;
+        float startX = (static_cast<float>(_screenWidth) - (6 * btnW + 5 * gap)) / 2.0f;
+        Vector2 mouse = GetMousePosition();
+
+        for (int i = 0; i < 6; ++i) {
+            Rectangle r = { startX + i * (btnW + gap), 14.0f, btnW, btnH };
+            bool hover = CheckCollisionPointRec(mouse, r);
+            bool isQuit = (i == 5);
+            Color bg = isQuit ? (hover ? RED : MAROON) : (hover ? DARKBLUE : Fade(BLACK, 0.78f));
+
+            DrawRectangleRounded(r, 0.2f, 6, bg);
+            DrawRectangleRoundedLinesEx(r, 0.2f, 6, 1.0f, Fade(WHITE, 0.4f));
+            int tw = UiFont::Measure(actions[i], 14);
+            UiFont::Draw(actions[i], static_cast<int>(r.x + (btnW - tw) / 2.0f), static_cast<int>(r.y + 8), 14, WHITE);
+
+            if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+                sendNetworkCommand(actions[i]);
+            }
+        }
+    }
+
 
     _questLog.DrawTracker(_screenWidth);
     HudRenderer::DrawServerStats(_screenWidth, _roomPlayersCount, _serverPlayersCount, _chatChannel);
     if (_showLogs) {
-        HudRenderer::DrawServerLogs(_screenWidth, _screenHeight, _serverLogs, _chatBox.IsOpen());
+        HudRenderer::DrawServerLogs(_screenWidth, _screenHeight, _serverLogs, _chatBox.IsFocused());
     }
     _chatBox.Draw(_screenWidth, _screenHeight);
+
+    if (!_miniGames.IsAnyActive()) {
+        _world.DrawPlayerAndDialogs(_screenWidth, _screenHeight, _miniGames.IsExercising(), true);
+    }
 
     if (!_activeNpcDialogue.empty()) {
         DrawRectangle(50, _screenHeight - 175, _screenWidth - 100, 95, Fade(DARKBLUE, 0.92f));

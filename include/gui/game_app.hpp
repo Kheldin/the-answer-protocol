@@ -31,6 +31,10 @@ public:
     bool ShouldQuit() const { return _shouldQuit; }
 
 private:
+    std::string _roomTitle{"Reception"};
+    std::string _roomDesc{"Hall principal de la salle de sport."};
+    std::vector<std::string> _roomExits{"locker_room", "muscu", "parking"};
+
     void pollServerMessages();
     void pushServerLog(const std::string& msg);
     void handleJsonResponse(const std::string& jsonStr);
