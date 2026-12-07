@@ -1,6 +1,7 @@
 #pragma once
 #include "player.hpp"
 #include "utils/logger.hpp"
+#include <functional>
 #include <netinet/in.h>
 #include <poll.h>
 #include <string>
@@ -118,6 +119,10 @@ private:
   void remove_from_group(Client &client);
   void send_msg(const Client &client, std::string_view msg,
                 LogLevel level = LogLevel::Info);
+  void broadcast(std::string_view event,
+                 const std::function<bool(const Client &)> &to);
+  int count_players() const;
+  void chat(Client &client, Command &command);
   void move(Client &client, Command &command);
   void talk(Client &client, Command &command);
   void inventory(Client &client, Command &command);
