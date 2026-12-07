@@ -48,6 +48,7 @@ public:
   int fd{};
   std::string ipv4{};
   std::string buffer{};
+  bool discarding_line{false}; // skipping the rest of a too-long line
   ConState state{ConState::Connected};
   Player player{};
   Fight fight{};
@@ -77,8 +78,8 @@ public:
   }
   std::string_view type{};
   std::string_view payload{};
-  std::string_view extract_command_type(std::string_view buffer);
-  std::string_view extract_command_payload(std::string_view buffer);
+  std::string_view extract_command_type(std::string_view line);
+  std::string_view extract_command_payload(std::string_view line);
 
 private:
 };

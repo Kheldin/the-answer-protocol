@@ -20,9 +20,8 @@
 #include <unistd.h>
 
 static constexpr std::array<std::string_view, 14> COMMANDS{
-    "CONNECT", "LOOK", "QUIT",      "WHO",  "GROUP",  "MOVE",
-    "TALK",    "INVENTORY", "TAKE", "DROP", "STATUS", "ATTACK",
-    "QUEST",   "QUESTS"};
+    "CONNECT",   "LOOK", "QUIT", "WHO",    "GROUP",  "MOVE",  "TALK",
+    "INVENTORY", "TAKE", "DROP", "STATUS", "ATTACK", "QUEST", "QUESTS"};
 
 std::atomic<bool> is_running{false};
 
@@ -145,27 +144,23 @@ void Server::accept_new_client() {
          MSG_DONTWAIT | MSG_NOSIGNAL);
 }
 
-std::string_view Command::extract_command_type(std::string_view buffer) {
-  size_t index{buffer.find_first_of(' ')};
-  int i{0};
-  if (index == std::string::npos) {
-    index = buffer.size() - 1;
-  }
+// `line` is a single command, without its trailing newline.
+std::string_view Command::extract_command_type(std::string_view line) {
+  std::string_view type{line.substr(0, line.find(' '))};
   for (std::string_view command : COMMANDS) {
-    if (command == buffer.substr(0, index)) {
-      return (COMMANDS[i]);
+    if (command == type) {
+      return (command);
     }
-    i++;
   }
   return "unknown";
 }
 
-std::string_view Command::extract_command_payload(std::string_view buffer) {
-  size_t index{buffer.find_first_of(' ')};
+std::string_view Command::extract_command_payload(std::string_view line) {
+  size_t index{line.find(' ')};
   if (index == std::string::npos) {
     return ("");
   }
-  return (buffer.substr(index + 1, buffer.find_first_of('\n') - index - 1));
+  return (line.substr(index + 1));
 }
 
 void Server::send_unknown_command(Client &client) {
@@ -173,46 +168,44 @@ void Server::send_unknown_command(Client &client) {
       "500 Unknown or malformed command.\n"};
   ::send(client.fd, unknown_command.data(), unknown_command.size(),
          MSG_DONTWAIT | MSG_NOSIGNAL);
-  logger.log(LogLevel::Warning, "{}", unknown_command);
-
-  // Erase only the unknown_command from the buffer.
-  if (client.buffer.contains('\n')) {
-    client.buffer.erase(0, client.buffer.find_first_of('\n') + 1);
-    return;
-  }
-  // Erase the whole buffer if it's full without \n
-  client.buffer.erase();
+  logger.log(LogLevel::Warning, "File descriptor {}: {}", client.fd,
+             unknown_command);
 }
 
+// Handle every complete line in the buffer, one command per line (RFC 9.2:
+// several commands may arrive in one packet, one may be split across
+// several). An incomplete line stays in the buffer until the rest arrives.
 void Server::process_msg(Client &client) {
-  if (client.buffer.contains(
-          "\n")) { // will be a while when we remove the command
-    // Check if the commands until the first \n is authorized and if its the
-    // case, dispatch it to the actual function handling it.
-    // And remove the command from the buffer.
-    // And do this WHILE there is \n in the buffer.
-    Command command{client.buffer};
+  size_t end{};
+  while (client.state != ConState::Terminated &&
+         (end = client.buffer.find('\n')) != std::string::npos) {
+    // Copy the line out first: `command` points into it, and the buffer can
+    // then be shortened safely.
+    std::string line{client.buffer.substr(0, end)};
+    client.buffer.erase(0, end + 1);
+    if (client.discarding_line) { // end of a line that was too long
+      client.discarding_line = false;
+      continue;
+    }
+    if (line.ends_with('\r')) {
+      line.pop_back();
+    }
+    Command command{line};
     if (command.type == "unknown") {
       send_unknown_command(client);
+    } else {
+      dispatch_command(client, command);
     }
-    // if (!has_only_alpha(command.type)) {
-    //   send_unknown_command(client);
-    //   return;
-    // }
-    dispatch_command(client, command);
-    client.buffer.erase(0, client.buffer.find_first_of('\n') + 1);
   }
-  // If there is no authorized command in the buffer:
-  // If the buffer is full, send err msg to client
-  // Else: do nothing and wait.
-  else {
-    // if the client's buffer is already full and there is not the delimiter,
-    // the command is unknown
-    if (client.buffer.size() > BUFFER_SIZE) {
+  // No newline in a full buffer: the line is too long. Reject it once and
+  // ignore the rest of it until its newline arrives.
+  if (client.buffer.size() > BUFFER_SIZE) {
+    if (!client.discarding_line) {
       send_unknown_command(client);
     }
+    client.discarding_line = true;
+    client.buffer.clear();
   }
-  return;
 }
 
 // Return false if the client terminated the connection
@@ -224,7 +217,6 @@ bool Server::receive_msg(int fd) {
   errno = 0;
   check = ::recv(clients.at(fd).fd, buffer, sizeof(buffer), MSG_DONTWAIT);
   if (check == 0) {
-    // remove_client() takes the player out of their group
     return (false);
   } else if (check < 0) {
     // We have to check these errors even if check event with poll() because of
@@ -239,11 +231,7 @@ bool Server::receive_msg(int fd) {
     client.buffer.append(buffer, check);
     process_msg(clients.at(fd));
   }
-  // Print every fd in all groups
-  for (const auto &[id, group] : groups) {
-    std::println("{} {}", group.id, group.members_fd);
-  }
-  return (true);
+  return (client.state != ConState::Terminated);
 }
 
 void Server::run() {
