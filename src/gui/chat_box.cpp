@@ -1,127 +1,90 @@
 #include "gui/chat_box.hpp"
 #include "gui/ui_font.hpp"
 
-ChatBox::ChatBox() {
-    AddSystemMessage("Welcome. Press on [T] to display.");
+void ChatBox::AddMessage(ChatTab tab, const std::string& sender, const std::string& text, Color color) {
+    auto& target = (tab == ChatTab::GLOBAL) ? _globalMsgs :
+                   (tab == ChatTab::ROOM)   ? _roomMsgs :
+                   (tab == ChatTab::GROUP)  ? _groupMsgs : _logMsgs;
+    target.push_back({sender, text, color});
+    if (target.size() > 60) target.erase(target.begin());
 }
 
-void ChatBox::Toggle() {
-    _isOpen = !_isOpen;
-    _isFocused = _isOpen;
-    if (_isFocused) {
-        _inputBuffer.clear();
-        while (GetCharPressed() != 0) {}
-    }
+void ChatBox::AddSystemMessage(const std::string& text) {
+    AddMessage(ChatTab::LOGS, "SYS", text, LIGHTGRAY);
 }
 
-void ChatBox::SetOpen(bool open) {
-    _isOpen = open;
-    if (!_isOpen) {
-        _isFocused = false;
-        _inputBuffer.clear();
-    }
-}
-
-void ChatBox::AddMessage(const std::string& sender, const std::string& text, Color color) {
-    _messages.push_back({ sender, text, color });
-    if (_messages.size() > 50) {
-        _messages.erase(_messages.begin());
-    }
-}
-
-std::string ChatBox::Update(bool canInteract) {
-    if (!_isOpen) {
-        if (canInteract && IsKeyPressed(KEY_T)) {
-            Toggle();
-        }
-        return "";
-    }
-
-    if (!_isFocused) {
-        if ((canInteract && IsKeyPressed(KEY_T)) || IsKeyPressed(KEY_ESCAPE)) {
-            SetOpen(false);
-            return "";
-        }
-        if (canInteract && IsKeyPressed(KEY_ENTER)) {
+void ChatBox::Update(SendCallback onSend) {
+    if (IsKeyPressed(KEY_ENTER)) {
+        if (!_isFocused) {
             _isFocused = true;
-            _inputBuffer.clear();
-            while (GetCharPressed() != 0) {}
+        } else {
+            if (!_input.empty()) {
+                if (_input[0] == '/') {
+                    if (onSend) onSend(_input.substr(1));
+                } else {
+                    if (_activeTab == ChatTab::LOGS) _activeTab = ChatTab::GLOBAL;
+                    std::string chan = (_activeTab == ChatTab::ROOM)  ? "ROOM" :
+                                       (_activeTab == ChatTab::GROUP) ? "GROUP" : "GLOBAL";
+                    AddMessage(_activeTab, _username, _input, WHITE);
+                    if (onSend) onSend("CHAT " + chan + " " + _input);
+                }
+                _input.clear();
+            }
+            _isFocused = false;
         }
-        return "";
     }
+    if (!_isFocused) return;
 
     if (IsKeyPressed(KEY_ESCAPE)) {
         _isFocused = false;
-        _inputBuffer.clear();
-        return "";
+        return;
     }
-
+    if (IsKeyPressed(KEY_BACKSPACE) && !_input.empty()) {
+        _input.pop_back();
+    }
     int key = GetCharPressed();
     while (key > 0) {
-        if (key >= 32 && key <= 125 && _inputBuffer.size() < 120) {
-            _inputBuffer.push_back(static_cast<char>(key));
+        if (key >= 32 && key <= 125 && _input.size() < 120) {
+            _input.push_back(static_cast<char>(key));
         }
         key = GetCharPressed();
     }
-
-    if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) {
-        if (!_inputBuffer.empty()) {
-            _inputBuffer.pop_back();
-        }
-    }
-
-    if (IsKeyPressed(KEY_ENTER)) {
-        std::string submitted = _inputBuffer;
-        _inputBuffer.clear();
-        _isFocused = false;
-
-        if (submitted.empty()) return "";
-
-        if (submitted.rfind("/w ", 0) == 0) {
-            AddMessage("Moi (chuchote)", submitted.substr(3), SKYBLUE);
-            return "whisper " + submitted.substr(3);
-        }
-        if (submitted[0] == '/') {
-            return submitted.substr(1);
-        }
-
-        return "say " + submitted;
-    }
-
-    return "";
 }
 
 void ChatBox::Draw(int screenWidth, int screenHeight) const {
-    if (!_isOpen) return;
+    const float w = 460.0f;
+    const float h = 210.0f;
+    const float x = static_cast<float>(screenWidth) - w - 20.0f;
+    const float y = static_cast<float>(screenHeight) - h - 20.0f;
 
-    const int boxW = 460;
-    const int boxH = 210;
-    const int boxX = screenWidth - boxW - 20;
-    const int boxY = screenHeight - boxH - 20;
+    DrawRectangleRounded({x, y, w, h}, 0.06f, 8, Fade(BLACK, 0.78f));
 
-    float bgAlpha = _isFocused ? 0.88f : 0.65f;
-    DrawRectangleRounded({ static_cast<float>(boxX), static_cast<float>(boxY), static_cast<float>(boxW), static_cast<float>(boxH) }, 0.08f, 8, Fade(BLACK, bgAlpha));
-    DrawRectangleRoundedLinesEx({ static_cast<float>(boxX), static_cast<float>(boxY), static_cast<float>(boxW), static_cast<float>(boxH) }, 0.08f, 8, 1.5f, _isFocused ? GOLD : Fade(WHITE, 0.35f));
-
-    const int maxVisible = 6;
-    int startIdx = (static_cast<int>(_messages.size()) > maxVisible) ? static_cast<int>(_messages.size()) - maxVisible : 0;
-    int lineY = boxY + 12;
-
-    for (int i = startIdx; i < static_cast<int>(_messages.size()); ++i) {
-        const auto& msg = _messages[i];
-        std::string formatted = msg.sender.empty() ? msg.text : (msg.sender + ": " + msg.text);
-        UiFont::Draw(formatted.c_str(), boxX + 14, lineY, 16, msg.color);
-        lineY += 24;
+    const char* labels[4] = {"Global", "Room", "Group", "Logs"};
+    ChatTab tabs[4] = {ChatTab::GLOBAL, ChatTab::ROOM, ChatTab::GROUP, ChatTab::LOGS};
+    for (int i = 0; i < 4; ++i) {
+        Rectangle tabRect = {x + 8.0f + i * 110.0f, y + 6.0f, 102.0f, 24.0f};
+        bool selected = (_activeTab == tabs[i]);
+        DrawRectangleRec(tabRect, selected ? DARKBLUE : Fade(DARKGRAY, 0.7f));
+        UiFont::Draw(labels[i], static_cast<int>(tabRect.x + 18.0f), static_cast<int>(tabRect.y + 4.0f), 16, WHITE);
+        if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON) && CheckCollisionPointRec(GetMousePosition(), tabRect)) {
+            const_cast<ChatBox*>(this)->_activeTab = tabs[i];
+        }
     }
 
-    Rectangle inputRec = { static_cast<float>(boxX + 10), static_cast<float>(boxY + boxH - 38), static_cast<float>(boxW - 20), 28.0f };
-    DrawRectangleRec(inputRec, _isFocused ? Color{ 35, 38, 48, 255 } : Color{ 20, 22, 28, 180 });
-    DrawRectangleLinesEx(inputRec, 1.0f, _isFocused ? YELLOW : GRAY);
+    const auto& msgs = (_activeTab == ChatTab::GLOBAL) ? _globalMsgs :
+                       (_activeTab == ChatTab::ROOM)   ? _roomMsgs :
+                       (_activeTab == ChatTab::GROUP)  ? _groupMsgs : _logMsgs;
 
-    if (_isFocused) {
-        std::string display = "> " + _inputBuffer + (((static_cast<int>(GetTime() * 2) % 2) == 0) ? "_" : "");
-        UiFont::Draw(display.c_str(), static_cast<int>(inputRec.x) + 8, static_cast<int>(inputRec.y) + 6, 16, WHITE);
-    } else {
-        UiFont::Draw("[ENTER] Ecrire | [T / ESC] Fermer", static_cast<int>(inputRec.x) + 8, static_cast<int>(inputRec.y) + 6, 15, LIGHTGRAY);
+    float lineY = y + 38.0f;
+    size_t start = (msgs.size() > 6) ? msgs.size() - 6 : 0;
+    for (size_t i = start; i < msgs.size(); ++i) {
+        std::string line = "[" + msgs[i].sender + "] " + msgs[i].text;
+        UiFont::Draw(line.c_str(), static_cast<int>(x + 12.0f), static_cast<int>(lineY), 16, msgs[i].color);
+        lineY += 22.0f;
     }
+
+    Rectangle inputRect = {x + 8.0f, y + h - 32.0f, w - 16.0f, 24.0f};
+    DrawRectangleRec(inputRect, _isFocused ? Fade(DARKBLUE, 0.85f) : Fade(DARKGRAY, 0.5f));
+    std::string prompt = _isFocused ? ("> " + _input + "_") : "Appuie sur Entree pour ecrire...";
+    UiFont::Draw(prompt.c_str(), static_cast<int>(inputRect.x + 8.0f), static_cast<int>(inputRect.y + 4.0f), 15, WHITE);
 }

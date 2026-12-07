@@ -150,7 +150,7 @@
     "massage": {
       "name": "Massage",
       "description": "Optional quiet recovery room off the sauna.",
-      "background": "src/gui/assets/background/masage.png",
+      "background": "src/gui/assets/background/massage.png",
       "exits": { "east": "sauna" },
       "npcs": [],
       "items": [],

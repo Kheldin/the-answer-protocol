@@ -1,8 +1,10 @@
 #pragma once
-
 #include "raylib.h"
 #include <string>
 #include <vector>
+#include <functional>
+
+enum class ChatTab { GLOBAL, ROOM, GROUP, LOGS };
 
 struct ChatMessage {
     std::string sender;
@@ -12,22 +14,23 @@ struct ChatMessage {
 
 class ChatBox {
 public:
-    ChatBox();
+    using SendCallback = std::function<void(const std::string&)>;
 
-    bool IsOpen() const { return _isOpen; }
-    bool IsFocused() const { return _isFocused; }
-
-    void Toggle();
-    void SetOpen(bool open);
-    void AddMessage(const std::string& sender, const std::string& text, Color color = WHITE);
-    void AddSystemMessage(const std::string& text) { AddMessage("[SYS]", text, GOLD); }
-
-    std::string Update(bool canInteract);
+    void SetUsername(const std::string& username) { _username = username; }
+    void Update(SendCallback onSend);
     void Draw(int screenWidth, int screenHeight) const;
 
+    void AddMessage(ChatTab tab, const std::string& sender, const std::string& text, Color color = WHITE);
+    void AddSystemMessage(const std::string& text);
+    bool IsFocused() const { return _isFocused; }
+
 private:
-    std::vector<ChatMessage> _messages;
-    std::string _inputBuffer;
-    bool _isOpen{false};
+    ChatTab _activeTab{ChatTab::GLOBAL};
+    std::vector<ChatMessage> _globalMsgs;
+    std::vector<ChatMessage> _roomMsgs;
+    std::vector<ChatMessage> _groupMsgs;
+    std::vector<ChatMessage> _logMsgs;
+    std::string _username{"Moi"};
+    std::string _input;
     bool _isFocused{false};
 };

@@ -15,6 +15,7 @@ public:
 
     void AddItem(const Item& newItem);
     void RemoveItem(int index, int quantity = 1);
+    void Clear() { _items.clear(); }
 
     std::string Update(Vector2 mousePos, int screenWidth, int screenHeight, int& playerHP, int maxHP);
     void Draw(int screenWidth, int screenHeight) const;

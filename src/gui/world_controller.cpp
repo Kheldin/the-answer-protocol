@@ -74,7 +74,28 @@ void WorldController::Update(
     _treadmillButton->Update(playerHitbox, inCardio);
     _partnerButton->Update(playerHitbox, inParking);
 
-    // Ramassage des items au sol
+    static bool wasNpcTalking = false;
+    bool npcTalking = _npcButton->getIsTalking();
+    if (npcTalking && !wasNpcTalking) {
+        sendCmd("TALK reception");
+        if (questLog.AdvanceQuest("register_gym", 1)) {
+            player.addXp(25);
+            sendCmd("quest complete register_gym");
+        }
+    }
+    wasNpcTalking = npcTalking;
+
+    static bool wasPartnerTalking = false;
+    bool partnerTalking = _partnerButton->getIsTalking();
+    if (partnerTalking && !wasPartnerTalking) {
+        sendCmd("TALK marco");
+        if (questLog.AdvanceQuest("talk_with_marco", 1)) {
+            player.addXp(10);
+            sendCmd("quest complete talk_with_marco");
+        }
+    }
+    wasPartnerTalking = partnerTalking;
+
     for (size_t i = 0; i < droppedItems.size(); ) {
         bool sameRoom = (droppedItems[i].room == _currentRoom) && canInteract;
         droppedItems[i].pickupButton.Update(playerHitbox, sameRoom);
@@ -190,7 +211,9 @@ void WorldController::Update(
     HandleRoomTransitions();
 
     if (_currentRoom != _previousRoom) {
-        sendCmd("move " + roomToProtocolName(_currentRoom));
+        sendCmd("MOVE " + roomToProtocolName(_currentRoom));
+        sendCmd("LOOK");
+        sendCmd("WHO");
         _previousRoom = _currentRoom;
     }
 
@@ -213,7 +236,7 @@ void WorldController::HandleRoomTransitions() {
         case Rooms::Reception:
             if (_destRec.y < 160 && _destRec.x > 150 && _destRec.x < 270) { _currentRoom = Rooms::LockerRoom; _destRec.x = 1650; _destRec.y = 270; }
             if (_destRec.y < 160 && _destRec.x > 1650 && _destRec.x < 1850) { _currentRoom = Rooms::Muscu; _destRec.x = 100; _destRec.y = 170; }
-            if (_destRec.y > 900 && _destRec.x > 800 && _destRec.x < 1000) { _currentRoom = Rooms::Parking; _destRec.x = 1400; _destRec.y = 170; }
+            if (_destRec.y > 900 && _destRec.x > 800 && _destRec.x < 1000) { _currentRoom = Rooms::Parking; _destRec.x = 920; _destRec.y = 300; }
             _scale = 0.6f;
             break;
         case Rooms::LockerRoom:
@@ -223,7 +246,7 @@ void WorldController::HandleRoomTransitions() {
             break;
         case Rooms::Pool:
             if (_destRec.y < 160 && _destRec.x > 150 && _destRec.x < 270) { _currentRoom = Rooms::Climbing; _destRec.x = 1650; _destRec.y = 270; }
-            if (_destRec.y < 160 && _destRec.x > 1650 && _destRec.x < 1850) { _currentRoom = Rooms::LockerRoom; _destRec.x = 5; }
+            if (_destRec.y < 160 && _destRec.x > 1650 && _destRec.x < 1850) { _currentRoom = Rooms::LockerRoom; _destRec.x = 220; _destRec.y = 250; }
             _scale = 0.6f;
             break;
         case Rooms::Climbing:
@@ -242,7 +265,7 @@ void WorldController::HandleRoomTransitions() {
             _scale = 0.8f;
             break;
         case Rooms::Cardio:
-            if (_destRec.y < 160 && _destRec.x > 0 && _destRec.x < 70) { _currentRoom = Rooms::Muscu; _destRec.x = 1650; _destRec.y = 270; _destRec.y = 170; }
+            if (_destRec.y < 160 && _destRec.x > 0 && _destRec.x < 70) { _currentRoom = Rooms::Muscu; _destRec.x = 1650; _destRec.y = 270; }
             if (_destRec.y < 160 && _destRec.x > 1650 && _destRec.x < 1850) { _currentRoom = Rooms::Massage; _destRec.x = 180; _destRec.y = 250;  }
             _scale = 0.6f;
             break;
@@ -252,34 +275,32 @@ void WorldController::HandleRoomTransitions() {
             _scale = 0.6f;
             break;
         case Rooms::Parking:
-            if (_destRec.y < 160 && _destRec.x > 1400 && _destRec.x < 1600) { _currentRoom = Rooms::Reception; _destRec.x = 1500; _destRec.y = 600; }
-            _scale = 0.8f;
+            if (_destRec.y < 260 && _destRec.x > 850 && _destRec.x < 1000) { _currentRoom = Rooms::Reception; _destRec.x = 900; _destRec.y = 850; }
+            _scale = 0.7f;
             break;
     }
 }
 
 void WorldController::DrawRoom(int screenWidth, int screenHeight) const {
+    (void)screenHeight;
+    (void)screenWidth;
     switch (_currentRoom) {
         case Rooms::Reception:
-            DrawText("RECEPTION", screenWidth / 2, screenHeight / 2, 50, BLACK);
             _reception->draw();
             _npcButton->Draw(_buttonsTex, _bframeWidth, _bframeHeight, _cropOffset);
             _shopButton->Draw(_buttonsTex, _bframeWidth, _bframeHeight, _cropOffset);
             break;
         case Rooms::LockerRoom:
-            DrawText("LockerRoom", screenWidth / 2, screenHeight / 2, 50, BLACK);
             _lockerRoom->draw();
             _showerButton->Draw(_buttonsTex, _bframeWidth, _bframeHeight, _cropOffset);
             break;
         case Rooms::Muscu:
-            DrawText("Muscu", screenWidth / 2, screenHeight / 2, 50, BLACK);
             _muscu->draw();
             _fightButton->Draw(_buttonsTex, _bframeWidth, _bframeHeight, _cropOffset);
             _pressButton->Draw(_buttonsTex, _bframeWidth, _bframeHeight, _cropOffset);
             _benchButton->Draw(_buttonsTex, _bframeWidth, _bframeHeight, _cropOffset);
             break;
         case Rooms::Cardio:
-            DrawText("Cardio", screenWidth / 2, screenHeight / 2, 50, BLACK);
             _cardio->draw();
             _treadmillButton->Draw(_buttonsTex, _bframeWidth, _bframeHeight, _cropOffset);
             break;
@@ -297,7 +318,6 @@ void WorldController::DrawRoom(int screenWidth, int screenHeight) const {
 void WorldController::DrawPlayerAndDialogs(int screenWidth, int screenHeight, bool hidePlayer, bool drawDialogs) const {
     if (!hidePlayer) {
         DrawTexturePro(_currentGuy, _frameRec, _destRec, { 0.0f, 0.0f }, 0.0f, WHITE);
-        DrawRectangleLinesEx(GetFeetHitbox(_destRec.x, _destRec.y), 2.0f, RED);
     }
     if (drawDialogs) {
         _npcButton->DrawDialog(screenWidth, screenHeight);
