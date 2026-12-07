@@ -67,6 +67,6 @@ private:
     int _currentFrame{0};
     int _framesCounter{0};
     int _framesSpeed{8};
-    float _speed{15.0f};
+    float _speed{9.0f};
     float _scale{0.6f};
 };
