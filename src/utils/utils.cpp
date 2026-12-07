@@ -15,3 +15,14 @@ bool has_only_alpha(std::string_view s) {
   return std::all_of(s.begin(), s.end(),
                      [](unsigned char c) { return std::isalpha(c) != 0; });
 }
+
+bool iequals(std::string_view a, std::string_view b) {
+  return std::ranges::equal(a, b, [](unsigned char x, unsigned char y) {
+    return std::tolower(x) == std::tolower(y);
+  });
+}
+
+bool has_control_chars(std::string_view s) {
+  return std::ranges::any_of(
+      s, [](unsigned char c) { return std::iscntrl(c) != 0; });
+}

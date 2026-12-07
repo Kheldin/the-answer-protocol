@@ -27,13 +27,6 @@ const json &world_data() {
   return data;
 }
 
-// Case-insensitive string comparison (ASCII)
-bool iequals(std::string_view a, std::string_view b) {
-  return std::ranges::equal(a, b, [](unsigned char x, unsigned char y) {
-    return std::tolower(x) == std::tolower(y);
-  });
-}
-
 // Find an NPC present in `room_id` by its id or display name
 // (case-insensitive). Returns nullptr if it is not there; sets `id_out`.
 const json *find_npc_in_room(const json &world, const std::string &room_id,
@@ -106,6 +99,8 @@ void Server::dispatch_command(Client &client, Command &command) {
     status(client, command);
   } else if (command.type == "LOOK") {
     look(client, command);
+  } else if (command.type == "CHAT") {
+    chat(client, command);
   } else if (command.type == "WHO") {
     who(client, command);
   } else if (command.type == "GROUP") {
@@ -137,6 +132,7 @@ void Server::connect(Client &client, Command &command) {
   static constexpr std::string_view space_in_name{
       "ERR 202 WHITESPACE_IN_NAME\n"};
   static constexpr std::string_view empty_payload{"ERR 204 EMPTY_NAME\n"};
+  static constexpr std::string_view invalid_name{"ERR 207 INVALID_NAME\n"};
   static constexpr std::string_view already_connected{
       "ERR 203 ALREADY_CONNECTED\n"};
   static constexpr std::string_view connected{"OK connected\n"};
@@ -161,8 +157,19 @@ void Server::connect(Client &client, Command &command) {
                space_in_name);
     return;
   }
+  // Names are sent to other players in events: a control character could
+  // manipulate their terminal (RFC 9.2)
+  if (has_control_chars(command.payload)) {
+    ::send(client.fd, invalid_name.data(), invalid_name.size(),
+           MSG_DONTWAIT | MSG_NOSIGNAL);
+    logger.log(LogLevel::Warning, "File descriptor {}: {}", client.fd,
+               invalid_name);
+    return;
+  }
   for (const auto &[fd, p_client] : clients) {
-    if (p_client.player.username == command.payload) {
+    // Case-insensitive, so "Bob" and "bob" can't both exist: names are
+    // matched case-insensitively by GROUP INVITE / GROUP JOIN.
+    if (iequals(p_client.player.username, command.payload)) {
       ::send(client.fd, name_used.data(), name_used.size(),
              MSG_DONTWAIT | MSG_NOSIGNAL);
       logger.log(LogLevel::Error, "File descriptor {}: {}", client.fd,
@@ -176,6 +183,13 @@ void Server::connect(Client &client, Command &command) {
   logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
              connected);
   client.state = ConState::Authenticated;
+  broadcast(
+      std::format("EVT ROOM PRESENCE ENTER {}\n", client.player.username),
+      [&](const Client &other) {
+        return other.fd != client.fd && other.player.room == client.player.room;
+      });
+  broadcast(std::format("EVT STATS players={}\n", count_players()),
+            [](const Client &) { return true; });
 }
 
 // The connection is closed by run(): receive_msg() returns false once the
@@ -196,8 +210,7 @@ void Server::who(Client &client, Command &command) {
     send_unknown_command(client);
     return;
   }
-  std::string res{
-      std::format("OK players={}\n", std::to_string(clients.size() - 1))};
+  std::string res{std::format("OK players={}\n", count_players())};
   ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
   logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
 }
@@ -250,7 +263,18 @@ void Server::move(Client &client, Command &command) {
                no_exit);
     return;
   }
+  const std::string previous{client.player.room};
   client.player.room = std::move(destination);
+  broadcast(
+      std::format("EVT ROOM PRESENCE LEAVE {}\n", client.player.username),
+      [&](const Client &other) {
+        return other.fd != client.fd && other.player.room == previous;
+      });
+  broadcast(
+      std::format("EVT ROOM PRESENCE ENTER {}\n", client.player.username),
+      [&](const Client &other) {
+        return other.fd != client.fd && other.player.room == client.player.room;
+      });
   client.fight = {}; // leaving the room ends the fight (flee)
   std::string res{std::format("OK room={}\n", client.player.room)};
   ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
@@ -613,4 +637,44 @@ void Server::advance_quests(Client &client, std::string_view type,
                  client.player.username, quest.id);
     }
   }
+}
+
+// RFC 5.2.1: CHAT <scope> <message>, scope GLOBAL, ROOM or GROUP (any case).
+// The sender gets OK; the other players in the scope get the event.
+void Server::chat(Client &client, Command &command) {
+  std::string_view payload{command.payload};
+  const size_t space{payload.find(' ')};
+  if (space == std::string_view::npos || space + 1 == payload.size() ||
+      has_control_chars(payload)) {
+    send_unknown_command(client);
+    return;
+  }
+  const std::string_view scope{payload.substr(0, space)};
+  const std::string_view message{payload.substr(space + 1)};
+  const std::string &name{client.player.username};
+
+  if (iequals(scope, "GLOBAL")) {
+    broadcast(std::format("EVT GLOBAL CHAT {} {}\n", name, message),
+              [&](const Client &other) { return other.fd != client.fd; });
+  } else if (iequals(scope, "ROOM")) {
+    broadcast(std::format("EVT ROOM CHAT {} {}\n", name, message),
+              [&](const Client &other) {
+                return other.fd != client.fd &&
+                       other.player.room == client.player.room;
+              });
+  } else if (iequals(scope, "GROUP")) {
+    if (client.player.group.empty()) {
+      send_msg(client, not_in_group, LogLevel::Warning);
+      return;
+    }
+    broadcast(std::format("EVT GROUP CHAT {} {}\n", name, message),
+              [&](const Client &other) {
+                return other.fd != client.fd &&
+                       other.player.group == client.player.group;
+              });
+  } else {
+    send_unknown_command(client);
+    return;
+  }
+  send_msg(client, "OK\n");
 }
