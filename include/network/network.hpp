@@ -11,6 +11,7 @@
 #include <unistd.h>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 #define BUFFER_SIZE 1023 // 1023 "effective" bytes to keep the 1024th for the \0
 
@@ -51,6 +52,7 @@ public:
   Player player{};
   Fight fight{};
   std::vector<QuestProgress> quests{}; // in the order they were accepted
+  std::unordered_set<std::string> group_invites{}; // ids of inviting groups
   std::string ip{};
 
 private:
@@ -58,11 +60,12 @@ private:
 
 class Group {
 public:
-  Group(std::string_view p_name, int fd) {
-    name = p_name;
-    members_fd.insert(fd);
+  Group(std::string p_id, int p_leader_fd)
+      : id{std::move(p_id)}, leader_fd{p_leader_fd} {
+    members_fd.insert(leader_fd);
   }
-  std::string name{};
+  std::string id{};
+  int leader_fd{}; // GROUP JOIN <leader-name> finds the group by its leader
   std::unordered_set<int> members_fd{};
 };
 
@@ -90,6 +93,7 @@ public:
   Logger logger{"logfile"};
   std::unordered_map<int, Client> clients{};
   std::unordered_map<std::string, Group> groups{};
+  unsigned int group_counter{}; // to build unique group ids
   std::unordered_map<std::string, std::vector<std::string>> room_items{};
 
 private:
@@ -105,12 +109,14 @@ private:
   void quit(Client &client, Command &command);
   void who(Client &client, Command &command);
   void group(Client &client, Command &command);
-  void group_create(Client &client, Command &command);
-  void group_invite(Client &client, Command &command);
+  void group_create(Client &client);
+  void group_invite(Client &client, std::string_view username);
   int retrieve_fd_by_username(std::string_view username);
-  void send_invite(Client &client, Client &target);
-  void join_group(Client &client, Command &command);
+  void join_group(Client &client, std::string_view leader_name);
   void leave_group(Client &client);
+  void remove_from_group(Client &client);
+  void send_msg(const Client &client, std::string_view msg,
+                LogLevel level = LogLevel::Info);
   void move(Client &client, Command &command);
   void talk(Client &client, Command &command);
   void inventory(Client &client, Command &command);
