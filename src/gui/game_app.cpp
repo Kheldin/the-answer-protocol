@@ -538,5 +538,12 @@ void GameApp::Draw() {
         DrawRectangleRec(noBtn, DARKGRAY);
         DrawRectangleLinesEx(noBtn, 1.5f, WHITE);
         UiFont::Draw("NON [Esc]", static_cast<int>(noBtn.x + 30), static_cast<int>(noBtn.y + 10), 18, WHITE);
-    }
+
+        }
+    Vector2 m = GetMousePosition();
+    std::string mouseTxt = "X: " + std::to_string(static_cast<int>(m.x)) + " | Y: " + std::to_string(static_cast<int>(m.y));
+    int boxX = std::min(static_cast<int>(m.x) + 15, _screenWidth - 145);
+    int boxY = std::min(static_cast<int>(m.y) + 15, _screenHeight - 35);
+    DrawRectangle(boxX, boxY, 500, 26, Fade(BLACK, 0.85f));
+    UiFont::Draw(mouseTxt.c_str(), boxX + 8, boxY + 5, 16, WHITE);
 }
