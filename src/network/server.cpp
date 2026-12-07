@@ -1,5 +1,7 @@
 #include "network/network.hpp"
 #include "utils/logger.hpp"
+#include "utils/utils.hpp"
+#include <algorithm>
 #include <arpa/inet.h>
 #include <atomic>
 #include <cerrno>
@@ -8,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <format>
 #include <iostream>
 #include <netinet/in.h>
 #include <poll.h>
@@ -19,9 +22,10 @@
 #include <system_error>
 #include <unistd.h>
 
-static constexpr std::array<std::string_view, 14> COMMANDS{
-    "CONNECT",   "LOOK", "QUIT", "WHO",    "GROUP",  "MOVE",  "TALK",
-    "INVENTORY", "TAKE", "DROP", "STATUS", "ATTACK", "QUEST", "QUESTS"};
+static constexpr std::array<std::string_view, 15> COMMANDS{
+    "CONNECT", "LOOK",   "QUIT",  "WHO",    "GROUP",  "MOVE",
+    "TALK",    "INVENTORY", "TAKE", "DROP", "STATUS", "ATTACK",
+    "QUEST",   "QUESTS", "CHAT"};
 
 std::atomic<bool> is_running{false};
 
@@ -90,13 +94,27 @@ void Server::add_client(int fd, std::string ipv4) {
 void Server::remove_client(int fd) {
   logger.log(LogLevel::Info, "{} disconnected.\n", clients.at(fd).ipv4);
   Player &player{clients.at(fd).player};
+  // A username is only set by a successful CONNECT (the state may already
+  // be Terminated after QUIT).
+  const bool was_playing{!player.username.empty()};
   std::vector<std::string> &room{room_items[player.room]};
   room.insert(room.end(), player.inventory.begin(), player.inventory.end());
   player.inventory.clear();
   if (!player.group.empty()) {
-    remove_from_group(clients.at(fd));
+    remove_from_group(clients.at(fd)); // sends EVT GROUP LEAVE
+  }
+  if (was_playing) {
+    const std::string room{player.room};
+    broadcast(std::format("EVT ROOM PRESENCE LEAVE {}\n", player.username),
+              [&](const Client &other) {
+                return other.fd != fd && other.player.room == room;
+              });
   }
   clients.erase(fd);
+  if (was_playing) {
+    broadcast(std::format("EVT STATS players={}\n", count_players()),
+              [](const Client &) { return true; });
+  }
 }
 
 void Server::start_listening() {
@@ -147,8 +165,9 @@ void Server::accept_new_client() {
 // `line` is a single command, without its trailing newline.
 std::string_view Command::extract_command_type(std::string_view line) {
   std::string_view type{line.substr(0, line.find(' '))};
+  // Case-insensitive: "look" and "Look" give the canonical "LOOK"
   for (std::string_view command : COMMANDS) {
-    if (command == type) {
+    if (iequals(command, type)) {
       return (command);
     }
   }
@@ -161,6 +180,27 @@ std::string_view Command::extract_command_payload(std::string_view line) {
     return ("");
   }
   return (line.substr(index + 1));
+}
+
+// Send an event (RFC 6.2) to every logged-in player for whom `to` is true.
+void Server::broadcast(std::string_view event,
+                       const std::function<bool(const Client &)> &to) {
+  int count{0};
+  for (const auto &[fd, other] : clients) {
+    if (other.state == ConState::Authenticated && to(other)) {
+      ::send(fd, event.data(), event.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+      ++count;
+    }
+  }
+  logger.log(LogLevel::Info, "Event to {} player(s): {}", count, event);
+}
+
+// Logged-in players only: `clients` also holds the listening socket and
+// connections that have not sent CONNECT yet.
+int Server::count_players() const {
+  return static_cast<int>(std::ranges::count_if(clients, [](const auto &pair) {
+    return pair.second.state == ConState::Authenticated;
+  }));
 }
 
 void Server::send_unknown_command(Client &client) {
