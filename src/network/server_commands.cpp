@@ -178,13 +178,17 @@ void Server::connect(Client &client, Command &command) {
   client.state = ConState::Authenticated;
 }
 
+// The connection is closed by run(): receive_msg() returns false once the
+// client is Terminated, and run() then calls remove_client() and close().
 void Server::quit(Client &client, Command &command) {
   if (!command.payload.empty()) {
     send_unknown_command(client);
+    return;
   }
   static constexpr std::string_view bye{"OK bye\n"};
   ::send(client.fd, bye.data(), bye.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
   logger.log(LogLevel::Info, "Player {}: {}", client.player.username, bye);
+  client.state = ConState::Terminated;
 }
 
 void Server::who(Client &client, Command &command) {
