@@ -177,7 +177,8 @@ void Server::send_unknown_command(Client &client) {
 // several). An incomplete line stays in the buffer until the rest arrives.
 void Server::process_msg(Client &client) {
   size_t end{};
-  while ((end = client.buffer.find('\n')) != std::string::npos) {
+  while (client.state != ConState::Terminated &&
+         (end = client.buffer.find('\n')) != std::string::npos) {
     // Copy the line out first: `command` points into it, and the buffer can
     // then be shortened safely.
     std::string line{client.buffer.substr(0, end)};
@@ -230,7 +231,7 @@ bool Server::receive_msg(int fd) {
     client.buffer.append(buffer, check);
     process_msg(clients.at(fd));
   }
-  return (true);
+  return (client.state != ConState::Terminated);
 }
 
 void Server::run() {
