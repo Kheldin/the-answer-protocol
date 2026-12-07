@@ -4,9 +4,6 @@
 void MiniGames::Init(AssetManager& manager) {
     _shopTex = manager.getShopTexture();
 
-    _benchTex = manager.getbenchPositionsTexture();
-    _squatsTex = manager.getsquatsPositionsTexture();
-    _sprintTex = manager.getsprintPositionsTexture();
     SetTextureFilter(_benchTex, TEXTURE_FILTER_POINT);
     SetTextureFilter(_squatsTex, TEXTURE_FILTER_POINT);
     SetTextureFilter(_sprintTex, TEXTURE_FILTER_POINT);
