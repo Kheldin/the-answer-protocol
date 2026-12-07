@@ -1,5 +1,6 @@
 #include "network/network.hpp"
 #include "utils/logger.hpp"
+#include "utils/utils.hpp"
 #include <algorithm>
 #include <format>
 #include <string>
@@ -21,14 +22,20 @@ void Server::send_msg(const Client &client, std::string_view msg,
 // RFC 5.3: GROUP CREATE | GROUP INVITE <username> | GROUP JOIN <leader-name>
 //          | GROUP LEAVE
 void Server::group(Client &client, Command &command) {
+  // Split "<SUBCOMMAND> [argument]"; the subcommand is case-insensitive
   std::string_view payload{command.payload};
-  if (payload == "CREATE") {
+  const size_t space{payload.find(' ')};
+  const std::string_view sub{payload.substr(0, space)};
+  const std::string_view arg{
+      space == std::string_view::npos ? "" : payload.substr(space + 1)};
+
+  if (iequals(sub, "CREATE") && space == std::string_view::npos) {
     group_create(client);
-  } else if (payload.starts_with("INVITE ") && payload.size() > 7) {
-    group_invite(client, payload.substr(7)); // 7 = "INVITE ".size()
-  } else if (payload.starts_with("JOIN ") && payload.size() > 5) {
-    join_group(client, payload.substr(5)); // 5 = "JOIN ".size()
-  } else if (payload == "LEAVE") {
+  } else if (iequals(sub, "INVITE") && !arg.empty()) {
+    group_invite(client, arg);
+  } else if (iequals(sub, "JOIN") && !arg.empty()) {
+    join_group(client, arg);
+  } else if (iequals(sub, "LEAVE") && space == std::string_view::npos) {
     leave_group(client);
   } else {
     send_unknown_command(client);
@@ -50,7 +57,7 @@ void Server::group_create(Client &client) {
 int Server::retrieve_fd_by_username(std::string_view username) {
   for (const auto &[fd, client] : clients) {
     if (client.state == ConState::Authenticated &&
-        client.player.username == username) {
+        iequals(client.player.username, username)) {
       return (fd);
     }
   }
@@ -94,7 +101,8 @@ void Server::join_group(Client &client, std::string_view leader_name) {
     return;
   }
   auto entry{std::ranges::find_if(groups, [&](const auto &pair) {
-    return clients.at(pair.second.leader_fd).player.username == leader_name;
+    return iequals(clients.at(pair.second.leader_fd).player.username,
+                   leader_name);
   })};
   if (entry == groups.end()) {
     send_msg(client, group_not_exist);
@@ -109,6 +117,10 @@ void Server::join_group(Client &client, std::string_view leader_name) {
   group.members_fd.insert(client.fd);
   client.player.group = group.id;
   send_msg(client, std::format("OK group={}\n", group.id));
+  broadcast(std::format("EVT GROUP JOIN {}\n", client.player.username),
+            [&](const Client &other) {
+              return other.fd != client.fd && other.player.group == group.id;
+            });
 }
 
 void Server::leave_group(Client &client) {
@@ -137,4 +149,6 @@ void Server::remove_from_group(Client &client) {
   if (group.leader_fd == client.fd) {
     group.leader_fd = *group.members_fd.begin();
   }
+  broadcast(std::format("EVT GROUP LEAVE {}\n", client.player.username),
+            [&](const Client &other) { return other.player.group == group.id; });
 }

@@ -191,7 +191,7 @@
       "name": "Parking",
       "description": "Outside parking",
       "background": "src/gui/assets/background/parking.png",
-      "exits": { "front": "reception" },
+      "exits": { "north": "reception" },
       "npcs": ["partner"],
       "items": [],
       "hitboxes": []
