@@ -83,6 +83,20 @@
       ],
       "stats": { "hp": 100, "damage": 15 }
     },
+    "cardio_queen": {
+      "name": "Cardio Queen",
+      "role": "enemy",
+      "description": "Treadmill regular who never runs out of breath.",
+      "dialogue": ["Think you can keep up with my pace?"],
+      "stats": { "hp": 60, "damage": 10 }
+    },
+    "pool_shark": {
+      "name": "Pool Shark",
+      "role": "enemy",
+      "description": "Former water polo champion guarding the fast lane.",
+      "dialogue": ["This lane is mine. Swim somewhere else."],
+      "stats": { "hp": 140, "damage": 20 }
+    },
     "partner": {
       "name": "Marco partner",
       "role": "quest_giver",
@@ -127,7 +141,7 @@
       "description": "25-meter lap pool for active recovery.",
       "background": "src/gui/assets/background/pool.png",
       "exits": { "east": "locker_room", "west": "climbing" },
-      "npcs": [],
+      "npcs": ["pool_shark"],
       "items": [],
       "hitboxes": []
     },
@@ -163,7 +177,7 @@
       "description": "Treadmills and assault bikes.",
       "background": "src/gui/assets/background/cardio.png",
       "exits": { "north": "sauna", "west": "muscu" },
-      "npcs": [],
+      "npcs": ["cardio_queen"],
       "items": ["creatine"],
       "hitboxes": [
         [0.0, 446.0, 7000.0, 1.0],

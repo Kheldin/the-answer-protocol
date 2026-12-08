@@ -1,5 +1,6 @@
 #include "gui/mini_games.hpp"
 #include "gui/ui_font.hpp"
+#include <algorithm>
 
 void MiniGames::Init(AssetManager& manager) {
     _shopTex = manager.getShopTexture();
@@ -27,17 +28,32 @@ bool MiniGames::TryStartExercise(ExerciseType type, const std::string& questId, 
     return true;
 }
 
-bool MiniGames::TryStartFight(Player& player) {
-    if (IsAnyActive() || !player.hasEnergy(20)) return false;
+// Same rules as the server (README "Combat system"): no entry cost, the
+// enemy's HP and damage come from world.json.
+bool MiniGames::TryStartFight(Player& player, const EnemyMeta& enemy) {
+    if (IsAnyActive() || !player.hasEnergy(1)) return false;
 
-    player.consumeEnergy(20);
     _isFighting = true;
-    _npcEnergy = 100;
+    _enemy = enemy;
+    _npcEnergy = enemy.hp;
+    _riposte = false;
+    _halfCounter = false;
+    _fleeing = false;
+    _lastDamage = 0;
+    _lastTaken = 0;
+    _result = FightResult::NONE;
     _fState = FightState::PLAYER_WAIT;
     _fightTimer = 1.0f;
     _pFrame = 0;
     _nFrame = 3;
     return true;
+}
+
+// The enemy's counter-attack: full damage after an ATTACK, half after a
+// DEFEND or a FLEE.
+void MiniGames::EnemyStrikes(Player& player, bool halfDamage) {
+    _lastTaken = halfDamage ? _enemy.damage / 2 : _enemy.damage;
+    player.consumeEnergy(_lastTaken);
 }
 
 void MiniGames::Update(float dt, Player& player, Inventory& inventory, QuestLog& questLog, AssetManager& manager, const CommandCallback& sendCmd) {
@@ -103,27 +119,49 @@ void MiniGames::Update(float dt, Player& player, Inventory& inventory, QuestLog&
             case FightState::PLAYER_WAIT:
                 _fightTimer -= dt;
                 _pFrame = 0; _nFrame = 3;
-                if (_fightTimer <= 0.0f) {
+                if (_fightTimer <= 0.0f) _fState = FightState::PLAYER_CHOICE;
+                break;
+            case FightState::PLAYER_CHOICE:
+                _pFrame = 0; _nFrame = 3;
+                if (IsKeyPressed(KEY_ONE) || IsKeyPressed(KEY_KP_1)) {          // ATTACK
                     _qteKey = GetRandomValue(KEY_A, KEY_Z);
                     _fightTimer = 1.5f;
                     _fState = FightState::PLAYER_QTE;
+                } else if (IsKeyPressed(KEY_TWO) || IsKeyPressed(KEY_KP_2)) {   // DEFEND
+                    _lastDamage = 0;
+                    _riposte = true;
+                    _halfCounter = true;
+                    _fightTimer = 1.0f;
+                    _fState = FightState::PLAYER_DEFEND;
+                } else if (IsKeyPressed(KEY_THREE) || IsKeyPressed(KEY_KP_3)) { // FLEE
+                    _lastDamage = 0;
+                    _fleeing = true;
+                    _halfCounter = true;
+                    _fightTimer = 1.0f;
+                    _fState = FightState::NPC_ATTACK;
                 }
                 break;
             case FightState::PLAYER_QTE:
                 _fightTimer -= dt;
                 if (_fightTimer <= 0.0f) {
+                    _lastDamage = 0;
                     _fightTimer = 1.0f;
                     _fState = FightState::PLAYER_ATTACK;
                     _qteKey = 0;
                 } else {
                     int key = GetKeyPressed();
                     if (key != 0) {
+                        _lastDamage = 0;
                         if (key == _qteKey) {
-                            _npcEnergy -= (35 + player.getBonusDamage());
+                            // 35 + bonus, x1.5 right after a DEFEND
+                            _lastDamage = BASE_DAMAGE + player.getBonusDamage();
+                            if (_riposte) _lastDamage = _lastDamage * 3 / 2;
+                            _npcEnergy = std::max(0, _npcEnergy - _lastDamage);
                             _qteKey = 1;
                         } else {
                             _qteKey = 0;
                         }
+                        _riposte = false; // the riposte is used up, hit or miss
                         _fightTimer = 1.0f;
                         _fState = FightState::PLAYER_ATTACK;
                     }
@@ -136,15 +174,25 @@ void MiniGames::Update(float dt, Player& player, Inventory& inventory, QuestLog&
 
                 if (_fightTimer <= 0.0f) {
                     if (_npcEnergy <= 0) {
+                        _result = FightResult::VICTORY;
                         _fState = FightState::END;
-                        if (questLog.AdvanceQuest("heavy_weight", 1)) {
+                        if (_enemy.id == "sparring_partner" && questLog.AdvanceQuest("heavy_weight", 1)) {
                             sendCmd("quest complete heavy_weight");
                         }
-                        player.addXp(100);
+                        player.addXp(_enemy.hp); // reward = the enemy's max HP
                     } else {
+                        _halfCounter = false;
                         _fightTimer = 1.0f;
                         _fState = FightState::NPC_WAIT;
                     }
+                }
+                break;
+            case FightState::PLAYER_DEFEND:
+                _fightTimer -= dt;
+                _pFrame = 0; _nFrame = 3;
+                if (_fightTimer <= 0.0f) {
+                    _fightTimer = 1.0f;
+                    _fState = FightState::NPC_ATTACK;
                 }
                 break;
             case FightState::NPC_WAIT:
@@ -159,22 +207,38 @@ void MiniGames::Update(float dt, Player& player, Inventory& inventory, QuestLog&
                 _fightTimer -= dt;
                 _pFrame = 3; _nFrame = 2;
                 if (_fightTimer <= 0.0f) {
-                    player.consumeEnergy(15);
-                    if (!player.hasEnergy(1)) _fState = FightState::END;
-                    else { _fightTimer = 1.0f; _fState = FightState::PLAYER_WAIT; }
+                    EnemyStrikes(player, _halfCounter);
+                    _halfCounter = false;
+                    if (!player.hasEnergy(1)) {
+                        _result = FightResult::DEFEAT;
+                        _fState = FightState::END;
+                    } else if (_fleeing) {
+                        _result = FightResult::FLED;
+                        _fState = FightState::END;
+                    } else {
+                        _fightTimer = 1.0f;
+                        _fState = FightState::PLAYER_WAIT;
+                    }
                 }
                 break;
             case FightState::END:
-                _pFrame = player.hasEnergy(1) ? 0 : 3;
-                _nFrame = (_npcEnergy > 0) ? 3 : 0;
+                _pFrame = (_result == FightResult::DEFEAT) ? 3 : 0;
+                _nFrame = (_result == FightResult::VICTORY) ? 0 : 3;
                 if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ENTER)) {
                     _isFighting = false;
                 }
                 break;
         }
 
-        if (IsKeyPressed(KEY_ESCAPE)) {
+        // ESC during a fight works as leaving the room: the fight just ends
+        if (_fState != FightState::END && IsKeyPressed(KEY_ESCAPE)) {
             _isFighting = false;
+        }
+        // Defeat: respawn in the reception with half the max HP (server rule)
+        if (!_isFighting && _result == FightResult::DEFEAT) {
+            player.restoreEnergy(player.getMaxEnergy() / 2);
+            _respawnPending = true;
+            _result = FightResult::NONE;
         }
     }
 }
@@ -252,20 +316,38 @@ void MiniGames::Draw(int screenWidth, int screenHeight, const Player& player) co
         Rectangle nDest = { 3.0f * screenWidth / 4.0f - 50.0f - (nFrameW * _spriteScale) / 2.0f, screenHeight / 2.0f - (nFrameH * _spriteScale) / 2.0f + 50, nFrameW * _spriteScale, nFrameH * _spriteScale };
         DrawTexturePro(_rightFightTex, nSrc, nDest, { 0, 0 }, 0.0f, WHITE);
 
-        UiFont::Draw(TextFormat("YOUR ENERGIE: %d", player.getEnergy()), screenWidth / 4 - 120, 50, 30, GOLD);
-        UiFont::Draw(TextFormat("OPONENT: %d", _npcEnergy), 3 * screenWidth / 4 - 100, 50, 30, RED);
+        UiFont::Draw(TextFormat("YOUR ENERGY: %d", player.getEnergy()), screenWidth / 4 - 120, 50, 30, GOLD);
+        UiFont::Draw(TextFormat("%s: %d / %d", _enemy.name.c_str(), _npcEnergy, _enemy.hp), 3 * screenWidth / 4 - 160, 50, 30, RED);
 
-        if (_fState == FightState::PLAYER_QTE) {
+        if (_fState == FightState::PLAYER_CHOICE) {
+            UiFont::Draw("[1] ATTACK   [2] DEFEND   [3] FLEE", screenWidth / 2 - 250, screenHeight / 2 - 150, 30, WHITE);
+            if (_riposte) UiFont::Draw("Riposte ready: next hit x1.5", screenWidth / 2 - 170, screenHeight / 2 - 100, 24, GREEN);
+        } else if (_fState == FightState::PLAYER_QTE) {
             UiFont::Draw("QTE! PRESS:", screenWidth / 2 - 100, screenHeight / 2 - 150, 30, WHITE);
             UiFont::Draw(TextFormat("%c", _qteKey), screenWidth / 2 - 30, screenHeight / 2 - 100, 70, YELLOW);
             DrawRectangle(screenWidth / 2 - 100, screenHeight / 2, 200 * (_fightTimer / 1.5f), 15, ORANGE);
         } else if (_fState == FightState::PLAYER_ATTACK) {
-            if (_qteKey == 1) UiFont::Draw("HIT!", screenWidth / 2 - 50, screenHeight / 2 - 100, 50, GREEN);
+            if (_qteKey == 1) UiFont::Draw(TextFormat("HIT! -%d", _lastDamage), screenWidth / 2 - 80, screenHeight / 2 - 100, 50, GREEN);
             else UiFont::Draw("MISS!", screenWidth / 2 - 60, screenHeight / 2 - 100, 50, RED);
+        } else if (_fState == FightState::PLAYER_DEFEND) {
+            UiFont::Draw("GUARD UP!", screenWidth / 2 - 110, screenHeight / 2 - 100, 50, SKYBLUE);
+        } else if (_fState == FightState::NPC_ATTACK && _fleeing) {
+            UiFont::Draw("RUNNING AWAY...", screenWidth / 2 - 170, screenHeight / 2 - 100, 50, ORANGE);
         } else if (_fState == FightState::END) {
-            if (player.hasEnergy(1)) UiFont::Draw("WIN !", screenWidth / 2 - 140, screenHeight / 2 - 100, 50, GREEN);
-            else UiFont::Draw("EPUISE !", screenWidth / 2 - 90, screenHeight / 2 - 100, 50, RED);
-            UiFont::Draw("Press ENTER or ESC to exit", screenWidth / 2 - 140, screenHeight / 2, 20, WHITE);
+            switch (_result) {
+                case FightResult::VICTORY:
+                    UiFont::Draw("WIN !", screenWidth / 2 - 60, screenHeight / 2 - 100, 50, GREEN);
+                    UiFont::Draw(TextFormat("+%d XP", _enemy.hp), screenWidth / 2 - 50, screenHeight / 2 - 40, 30, GOLD);
+                    break;
+                case FightResult::FLED:
+                    UiFont::Draw(TextFormat("FLED ! (-%d)", _lastTaken), screenWidth / 2 - 130, screenHeight / 2 - 100, 50, ORANGE);
+                    break;
+                default:
+                    UiFont::Draw("KO !", screenWidth / 2 - 50, screenHeight / 2 - 100, 50, RED);
+                    UiFont::Draw("You wake up at the reception with half your energy", screenWidth / 2 - 300, screenHeight / 2 - 40, 24, WHITE);
+                    break;
+            }
+            UiFont::Draw("Press ENTER or ESC to exit", screenWidth / 2 - 140, screenHeight / 2 + 20, 20, WHITE);
         }
     }
 }
