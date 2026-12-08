@@ -85,15 +85,17 @@ Choices made where the RFC leaves room:
 - **Input safety** (RFC section 9.2). Each line is one command; commands
   split across packets or sent together in one packet are both handled. A line
   ending in `\r\n` is accepted. A line longer than 1023 bytes is rejected
-  with a single `500` and the rest of it is ignored. Chat messages and player
-  names containing control characters are rejected, since they would be sent
-  to other players' terminals.
+  with a single `ERR 500` and the rest of it is ignored. A line that is not
+  valid UTF-8 is rejected with `ERR 500`, so invalid bytes are never sent to
+  other players. Chat messages and player names containing control
+  characters are rejected too, since they would be sent to other players'
+  terminals.
 - **Text replies stay on one line.** `TALK` replaces line breaks found in
   `dialogue` with spaces. JSON replies are always single-line.
 
 ### Error codes
 
-Codes from the RFC: `201`, `301`, `401`, `402`, `404`, `405`, `406`, `500`.
+Codes from the RFC: `201`, `301`, `401`, `402`, `404`, `405`, `406`.
 Codes added by this implementation:
 
 | Code | Message | When |
@@ -107,6 +109,7 @@ Codes added by this implementation:
 | 208 | `GROUP_DO_NOT_EXIST` | `GROUP JOIN` with a name that leads no group |
 | 302 | `ALREADY_IN_ROOM` | `MOVE` to the current room |
 | 403 | `NOT_INVITED` | `GROUP JOIN` without an invitation |
+| 500 | `UNKNOWN_COMMAND` | Unknown command, missing or extra argument, line too long, or not valid UTF-8 |
 | 902 | `DATA_LOAD_FAILED` | `data/world.json` could not be loaded (9xx: system errors, RFC 7.3) |
 
 ## Groups
