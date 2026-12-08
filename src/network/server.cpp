@@ -205,7 +205,7 @@ int Server::count_players() const {
 
 void Server::send_unknown_command(Client &client) {
   static constexpr std::string_view unknown_command{
-      "500 Unknown or malformed command.\n"};
+      "ERR 500 UNKNOWN_COMMAND\n"};
   ::send(client.fd, unknown_command.data(), unknown_command.size(),
          MSG_DONTWAIT | MSG_NOSIGNAL);
   logger.log(LogLevel::Warning, "File descriptor {}: {}", client.fd,
@@ -229,6 +229,12 @@ void Server::process_msg(Client &client) {
     }
     if (line.ends_with('\r')) {
       line.pop_back();
+    }
+    // RFC 9.2: messages MUST be UTF-8. Invalid bytes would otherwise be
+    // forwarded to other players (chat, names in events).
+    if (!is_valid_utf8(line)) {
+      send_unknown_command(client);
+      continue;
     }
     Command command{line};
     if (command.type == "unknown") {
