@@ -22,15 +22,19 @@ Requirements: `clang++` with `libc++` and C++23,
 [raylib](https://www.raylib.com/) for the GUI only.
 
 ```sh
+make install             # installs nlohmann-json and raylib with Homebrew
 make server.out          # or: make (builds all three)
 ./server.out             # listens on port 8080
 ./cli.out [IP PORT]      # defaults: 127.0.0.1 8080
 ./gui.out [IP [PORT [USERNAME]]]
 ```
 
-If nlohmann/json is not installed system-wide, point the Makefile at it:
-`make NLOHMANN_DIR=/path/to/nlohmann-json`. By default it looks in
-`$HOME/.brew/opt/nlohmann-json`.
+If a dependency is not installed system-wide, point the Makefile at it:
+`make NLOHMANN_DIR=/path/to/nlohmann-json RAYLIB_DIR=/path/to/raylib`. By
+default it looks in `$HOME/.brew/opt/nlohmann-json` and
+`$HOME/.brew/opt/raylib`. When `libraylib.a` is there, the GUI links it
+statically: Homebrew's `libraylib.so` needs a newer glibc than Ubuntu 22.04
+has.
 
 Run the server **from the repository root**: it reads `data/world.json`
 relative to the current directory. It writes its log to `logfile`.
@@ -92,6 +96,11 @@ Choices made where the RFC leaves room:
   terminals.
 - **Text replies stay on one line.** `TALK` replaces line breaks found in
   `dialogue` with spaces. JSON replies are always single-line.
+- **Combat extensions** (see [Combat system](#combat-system-rfc-611)): the
+  commands `DEFEND` and `FLEE`, the event `EVT ROOM COMBAT`, the
+  `damage_taken`, `respawn` and `respawn_hp` fields of combat replies, and the
+  `target` and `target_hp` fields of `STATUS` during a fight. The RFC leaves
+  combat to implementers (section 6.1.1) and suggests such commands.
 
 ### Error codes
 
@@ -109,6 +118,7 @@ Codes added by this implementation:
 | 208 | `GROUP_DO_NOT_EXIST` | `GROUP JOIN` with a name that leads no group |
 | 302 | `ALREADY_IN_ROOM` | `MOVE` to the current room |
 | 403 | `NOT_INVITED` | `GROUP JOIN` without an invitation |
+| 407 | `NOT_IN_COMBAT` | `DEFEND` or `FLEE` outside a fight |
 | 500 | `UNKNOWN_COMMAND` | Unknown command, missing or extra argument, line too long, or not valid UTF-8 |
 | 902 | `DATA_LOAD_FAILED` | `data/world.json` could not be loaded (9xx: system errors, RFC 7.3) |
 
@@ -125,56 +135,105 @@ Codes added by this implementation:
 
 ## Combat system (RFC 6.1.1)
 
-The numbers are the same as in the GUI fight mini-game, so both behave alike
-once the GUI uses the server.
+The base numbers are the same as in the GUI fight mini-game, so both behave
+alike once the GUI uses the server.
 
-**Turn-based mechanics.** One `ATTACK <npc>` is one round: the player hits,
-then the NPC hits back if it is still standing. There is no timer: the player
-plays each round at their own pace, which fits a text protocol where every
-command gets one reply.
+**Commands.** `ATTACK <npc>` from the RFC, plus two commands of our own:
 
-**Damage calculation.**
-
-- Player damage: `35 + bonus_damage`. `bonus_damage` is meant for boosters
-  (such as Testo). It stays at 0 on the server for now, since no command uses
-  items yet.
-- NPC damage: its `stats.damage` from `world.json` (15 for the Iron
-  Challenger).
-- No defense and no critical hits: the result of a round is predictable,
-  which keeps the reply (`attacker_hp`, `target_hp`, `damage`) easy to follow.
-
-**Health.** A player's HP is their energy (100 at level 1). The items already
-describe themselves as restoring "HP / Energy", so a separate value would
-only duplicate it.
-
-**Combat states.** The `status` field of the `ATTACK` reply is:
-
-| Status | Meaning |
+| Command | Effect |
 |---|---|
-| `combat` | Both are still standing; the fight goes on |
-| `victory` | The NPC reached 0 HP: the player gains 100 XP |
-| `defeat` | The player reached 0 HP |
+| `ATTACK <npc>` | Starts a fight or plays a round: the player hits, then the enemy hits back if still standing |
+| `DEFEND` | The player does not hit; the enemy's counter-attack deals **half** damage, and the player's next `ATTACK` deals **50% more** (a riposte) |
+| `FLEE` | Ends the fight; turning your back costs one last hit at **half** damage |
 
-- A fight starts with the first `ATTACK` on an NPC, which then has its full
-  `stats.hp`.
-- Each player fights their own copy of the NPC: two players attacking the
-  Iron Challenger do not share its HP. This avoids one player stealing
-  another's victory.
-- Leaving the room ends the fight, which works as fleeing. Attacking another
-  NPC also starts a new fight.
-- On defeat, the player gets back to full energy. The server has no way to
-  heal yet (no command uses items), so a player left at 0 would be stuck.
-  `STATUS` therefore reports `healthy`; `ko` is reserved for 0 HP.
+`DEFEND` and `FLEE` take no argument (they act on the current fight) and reply
+`ERR 407 NOT_IN_COMBAT` outside a fight. `MOVE` to another room also ends a
+fight, without the parting hit, since the player has to walk away first.
 
-**Who can be attacked.** Only NPCs with the role `enemy`. Others reply
+**Turn-based mechanics and initiative.** Each command is one round, and the
+**player always acts first**: their hit lands before the enemy's
+counter-attack, so a killing blow is never answered. There is no timer: the
+player plays each round at their own pace, which fits a text protocol where
+every command gets one reply. Giving the player the initiative keeps fights
+predictable and makes `DEFEND` a real choice rather than a gamble.
+
+**Damage formulas.**
+
+| Who | Damage |
+|---|---|
+| Player, `ATTACK` | `35 + bonus_damage`, × 1.5 (rounded down) right after a `DEFEND` |
+| Enemy, after an `ATTACK` | its `stats.damage` |
+| Enemy, after a `DEFEND` or `FLEE` | `stats.damage / 2` (rounded down) |
+
+`bonus_damage` is meant for boosters (such as Testo). It stays at 0 on the
+server for now, since no command uses items yet. There are no critical hits:
+the result of a round is predictable, and the reply says exactly what
+happened.
+
+**Health.** Players start with 100 HP. A player's HP is their energy: the
+items already describe themselves as restoring "HP / Energy", so a separate
+value would only duplicate it.
+
+**Enemies.** Their HP and damage depend on their difficulty:
+
+| Enemy | Room | HP | Damage | XP reward |
+|---|---|---|---|---|
+| Cardio Queen (`cardio_queen`) | cardio | 60 | 10 | 60 |
+| Iron Challenger (`sparring_partner`) | muscu | 100 | 15 | 100 |
+| Pool Shark (`pool_shark`) | pool | 140 | 20 | 140 |
+
+The XP reward equals the enemy's max HP, so a harder enemy is worth more.
+Only NPCs with the role `enemy` can be attacked; others reply
 `ERR 405 NPC_NOT_HOSTILE`.
 
-**Experience.** Reaching `level × 100` XP gives a level, which raises the
-maximum energy by 10 (current energy is not refilled).
+**Replies.** `ATTACK`, `DEFEND` and `FLEE` reply with the RFC's fields plus
+`damage_taken`:
 
-**Additional commands and status effects.** None. `MOVE` already lets a
-player flee. Boosters (`bonus_damage`) are the planned lasting effect, once
-items can be used.
+```
+OK {"attacker_hp":63,"target_hp":13,"damage":52,"damage_taken":15,"status":"combat"}
+```
+
+| `status` | Meaning |
+|---|---|
+| `combat` | Both are still standing; the fight goes on |
+| `victory` | The enemy reached 0 HP: the player gains the XP reward |
+| `fled` | The player fled; the fight is over |
+| `defeat` | The player reached 0 HP and respawns (see below) |
+
+**Respawn.** A defeated player respawns in the reception, a room without
+enemies, with **half their max HP**. The reply adds
+`"respawn":"reception","respawn_hp":55`, and the players of both rooms get the
+usual `EVT ROOM PRESENCE LEAVE/ENTER` events. Half HP makes a defeat cost
+something without leaving the player unable to play.
+
+**Fight state.**
+
+- A fight starts with the first `ATTACK` on an enemy, which then has its full
+  `stats.hp`. Attacking another enemy starts a new fight.
+- Each player fights their own copy of an enemy: two players attacking the
+  Iron Challenger do not share its HP. This avoids one player stealing
+  another's victory.
+- `STATUS` reports `"status":"combat"` during a fight, with the enemy and its
+  HP: `{"hp":85,"max_hp":100,"status":"combat","target":"sparring_partner","target_hp":65}`.
+  Otherwise it reports `healthy` (`ko` is reserved for 0 HP, which respawning
+  prevents).
+
+**Results are shared and logged.** After each round, the other players in the
+room receive an event (our extension: the RFC defines no combat event):
+
+```
+EVT ROOM COMBAT <username> <npc-id> <status> damage=<damage> target_hp=<hp>
+```
+
+The server log records every round: player, enemy, result, damage dealt and
+taken, and both HP.
+
+**Experience.** Reaching `level × 100` XP gives a level, which raises the
+maximum HP by 10 (current HP is not refilled).
+
+**Status effects.** None besides the riposte of `DEFEND`, which lasts one
+round. Boosters (`bonus_damage`) are the planned lasting effect, once items
+can be used.
 
 ## Quest system (RFC 6.1.2)
 

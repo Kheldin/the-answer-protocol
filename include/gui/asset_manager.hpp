@@ -13,6 +13,14 @@ struct ItemMeta {
     Texture2D texture{};
 };
 
+// An NPC with role "enemy" in world.json (same stats as the server uses)
+struct EnemyMeta {
+    std::string id;
+    std::string name;
+    int hp{1};
+    int damage{0};
+};
+
 class AssetManager {
 public:
     void LoadAll(const std::string& jsonPath = "data/world.json");
@@ -58,6 +66,7 @@ public:
 
     const ItemMeta* getItemMeta(const std::string& idOrName) const;
     const std::vector<Rectangle>& getHitboxesForRoom(const std::string& roomId) const;
+    const EnemyMeta* getEnemyMeta(const std::string& id) const;
 
 private:
     std::unordered_map<std::string, Texture2D> player_textures{};
@@ -102,6 +111,7 @@ private:
     std::vector<Rectangle> parking_hitboxes{};
 
     std::unordered_map<std::string, ItemMeta> _itemsById{};
+    std::unordered_map<std::string, EnemyMeta> _enemiesById{};
     std::unordered_map<std::string, std::vector<Rectangle>> _roomHitboxes{};
     std::vector<Rectangle> _emptyHitboxes{};
 };
