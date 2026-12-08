@@ -2,6 +2,7 @@
 #include "utils/logger.hpp"
 #include "utils/utils.hpp"
 #include <algorithm>
+#include <charconv>
 #include <format>
 #include <string>
 #include <string_view>
@@ -13,10 +14,30 @@ static constexpr std::string_view already_in_group{
     "ERR 402 ALREADY_IN_GROUP\n"};
 } // namespace
 
+// Every reply to a client goes through here, so every reply is logged
+// (subject V.1): event "response", with the error code for an ERR.
 void Server::send_msg(const Client &client, std::string_view msg,
                       LogLevel level) {
   ::send(client.fd, msg.data(), msg.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
-  logger.log(level, "Player {}: {}", client.player.username, msg);
+
+  std::string_view reply{msg};
+  if (reply.ends_with('\n')) {
+    reply.remove_suffix(1);
+  }
+  nlohmann::json fields{{"fd", client.fd}, {"ip", client.ipv4}};
+  if (!client.player.username.empty()) {
+    fields["player"] = client.player.username;
+  }
+  fields["reply"] = reply;
+  if (reply.starts_with("ERR ")) {
+    int code{};
+    std::from_chars(reply.data() + 4, reply.data() + reply.size(), code);
+    fields["error_code"] = code;
+    if (code >= 900) { // 9xx: the server's fault (RFC 7.3)
+      level = LogLevel::Error;
+    }
+  }
+  logger.event(level, "response", std::move(fields));
 }
 
 // RFC 5.3: GROUP CREATE | GROUP INVITE <username> | GROUP JOIN <leader-name>
@@ -52,6 +73,7 @@ void Server::group_create(Client &client) {
   groups.try_emplace(id, id, client.fd);
   client.player.group = id;
   send_msg(client, std::format("OK group={}\n", id));
+  log_world("group_created", client, {{"group", id}});
 }
 
 int Server::retrieve_fd_by_username(std::string_view username) {
@@ -117,6 +139,7 @@ void Server::join_group(Client &client, std::string_view leader_name) {
   group.members_fd.insert(client.fd);
   client.player.group = group.id;
   send_msg(client, std::format("OK group={}\n", group.id));
+  log_world("group_joined", client, {{"group", group.id}});
   broadcast(std::format("EVT GROUP JOIN {}\n", client.player.username),
             [&](const Client &other) {
               return other.fd != client.fd && other.player.group == group.id;
@@ -136,6 +159,7 @@ void Server::leave_group(Client &client) {
 // member takes over; an empty group is deleted.
 void Server::remove_from_group(Client &client) {
   auto entry{groups.find(client.player.group)};
+  log_world("group_left", client, {{"group", client.player.group}});
   client.player.group.clear();
   if (entry == groups.end()) {
     return;
