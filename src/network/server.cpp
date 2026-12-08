@@ -87,13 +87,20 @@ void Server::add_client(int fd, std::string ipv4) {
   if (clients_poll[0].fd == fd) {
     return;
   }
-  logger.log(LogLevel::Info, "New client accepted. IP: {} {}\n",
-             clients.at(fd).ipv4, fd);
+  logger.event(LogLevel::Info, "client_connected",
+               {{"fd", fd}, {"ip", clients.at(fd).ipv4}});
+  check_rapid_connections(clients.at(fd).ipv4);
 }
 
 void Server::remove_client(int fd) {
-  logger.log(LogLevel::Info, "{} disconnected.\n", clients.at(fd).ipv4);
   Player &player{clients.at(fd).player};
+  nlohmann::json fields{{"fd", fd}, {"ip", clients.at(fd).ipv4}};
+  if (!player.username.empty()) {
+    fields["player"] = player.username;
+    fields["room"] = player.room;
+    fields["items_dropped"] = player.inventory; // left in the room
+  }
+  logger.event(LogLevel::Info, "client_disconnected", std::move(fields));
   // A username is only set by a successful CONNECT (the state may already
   // be Terminated after QUIT).
   const bool was_playing{!player.username.empty()};
@@ -122,7 +129,7 @@ void Server::start_listening() {
   if (listen(clients_poll.at(0).fd, MAX_CLIENTS_IN_QUEUE) == -1) {
     throw std::runtime_error("listen() failed.");
   }
-  logger.log(LogLevel::Info, "Server is listening.\n");
+  logger.event(LogLevel::Info, "server_started", {{"port", 8080}});
   is_running = true;
 }
 
@@ -145,7 +152,6 @@ void Server::accept_new_client() {
                std::generic_category().message(err));
     return;
   }
-  logger.log(LogLevel::Info, "New connection request.\n");
   pollfd pollstruct{};
   pollstruct.events = POLLIN;
   pollstruct.revents = 0;
@@ -158,8 +164,7 @@ void Server::accept_new_client() {
   std::string ipv4{buf};
   add_client(clientSocket, ipv4);
   static constexpr std::string_view greeting = "OK hello proto=1\n";
-  ::send(clientSocket, greeting.data(), greeting.size(),
-         MSG_DONTWAIT | MSG_NOSIGNAL);
+  send_msg(clients.at(clientSocket), greeting);
 }
 
 // `line` is a single command, without its trailing newline.
@@ -192,7 +197,12 @@ void Server::broadcast(std::string_view event,
       ++count;
     }
   }
-  logger.log(LogLevel::Info, "Event to {} player(s): {}", count, event);
+  std::string_view text{event};
+  if (text.ends_with('\n')) {
+    text.remove_suffix(1);
+  }
+  logger.event(LogLevel::Info, "event_sent",
+               {{"text", text}, {"recipients", count}});
 }
 
 // Logged-in players only: `clients` also holds the listening socket and
@@ -206,10 +216,54 @@ int Server::count_players() const {
 void Server::send_unknown_command(Client &client) {
   static constexpr std::string_view unknown_command{
       "ERR 500 UNKNOWN_COMMAND\n"};
-  ::send(client.fd, unknown_command.data(), unknown_command.size(),
-         MSG_DONTWAIT | MSG_NOSIGNAL);
-  logger.log(LogLevel::Warning, "File descriptor {}: {}", client.fd,
-             unknown_command);
+  send_msg(client, unknown_command, LogLevel::Warning);
+}
+
+// Abuse detection (subject V.1): a client sending more than
+// FLOOD_MAX_COMMANDS lines in FLOOD_WINDOW. Only logged: the commands are
+// still answered.
+void Server::check_command_flood(Client &client) {
+  if (client.commands_rate.hit(std::chrono::steady_clock::now(), FLOOD_WINDOW,
+                               FLOOD_MAX_COMMANDS)) {
+    nlohmann::json fields{{"fd", client.fd},
+                          {"ip", client.ipv4},
+                          {"limit", FLOOD_MAX_COMMANDS},
+                          {"window_s", FLOOD_WINDOW.count()}};
+    if (!client.player.username.empty()) {
+      fields["player"] = client.player.username;
+    }
+    logger.event(LogLevel::Warning, "abuse_command_flood", std::move(fields));
+  }
+}
+
+// Abuse detection: more than RAPID_MAX_CONNECTIONS connections from one IP
+// in RAPID_WINDOW (reconnection loops, connection floods).
+void Server::check_rapid_connections(const std::string &ip) {
+  const auto now{std::chrono::steady_clock::now()};
+  // Forget idle addresses so the map cannot grow without bound
+  if (connections_rate.size() > 1024) {
+    std::erase_if(connections_rate, [&](const auto &entry) {
+      return now - entry.second.start >= RAPID_WINDOW;
+    });
+  }
+  if (connections_rate[ip].hit(now, RAPID_WINDOW, RAPID_MAX_CONNECTIONS)) {
+    logger.event(LogLevel::Warning, "abuse_rapid_connections",
+                 {{"ip", ip},
+                  {"limit", RAPID_MAX_CONNECTIONS},
+                  {"window_s", RAPID_WINDOW.count()}});
+  }
+}
+
+// A line answered with ERR 500 before reaching a command handler
+void Server::log_rejected_line(const Client &client, std::string_view reason,
+                               nlohmann::json details) {
+  details["fd"] = client.fd;
+  details["ip"] = client.ipv4;
+  if (!client.player.username.empty()) {
+    details["player"] = client.player.username;
+  }
+  details["reason"] = reason;
+  logger.event(LogLevel::Warning, "command_rejected", std::move(details));
 }
 
 // Handle every complete line in the buffer, one command per line (RFC 9.2:
@@ -230,23 +284,45 @@ void Server::process_msg(Client &client) {
     if (line.ends_with('\r')) {
       line.pop_back();
     }
+    check_command_flood(client);
+    // A long line can also arrive whole in two reads without ever filling
+    // the buffer: the limit (RFC 9.2) is checked on each line too.
+    if (line.size() > BUFFER_SIZE) {
+      log_rejected_line(client, "line_too_long", {{"bytes", line.size()}});
+      send_unknown_command(client);
+      continue;
+    }
     // RFC 9.2: messages MUST be UTF-8. Invalid bytes would otherwise be
-    // forwarded to other players (chat, names in events).
+    // forwarded to other players (chat, names in events). They are not
+    // logged either, only the line's size.
     if (!is_valid_utf8(line)) {
+      log_rejected_line(client, "invalid_utf8", {{"bytes", line.size()}});
       send_unknown_command(client);
       continue;
     }
     Command command{line};
     if (command.type == "unknown") {
+      log_rejected_line(client, "unknown_command",
+                        {{"command", line.substr(0, line.find(' '))}});
       send_unknown_command(client);
-    } else {
-      dispatch_command(client, command);
+      continue;
     }
+    // Every command received, with the player and its parameters
+    nlohmann::json fields{{"fd", client.fd}, {"ip", client.ipv4}};
+    if (!client.player.username.empty()) {
+      fields["player"] = client.player.username;
+    }
+    fields["command"] = command.type;
+    fields["args"] = command.payload;
+    logger.event(LogLevel::Info, "command", std::move(fields));
+    dispatch_command(client, command);
   }
   // No newline in a full buffer: the line is too long. Reject it once and
   // ignore the rest of it until its newline arrives.
   if (client.buffer.size() > BUFFER_SIZE) {
     if (!client.discarding_line) {
+      log_rejected_line(client, "line_too_long",
+                        {{"bytes", client.buffer.size()}});
       send_unknown_command(client);
     }
     client.discarding_line = true;
@@ -270,8 +346,8 @@ bool Server::receive_msg(int fd) {
     if (errno == EWOULDBLOCK || errno == EAGAIN) {
       return (true);
     }
-    logger.log(LogLevel::Error, "Client: {}.\n", fd);
-    logger.log(LogLevel::Error, "{}\n", std::strerror(errno));
+    logger.event(LogLevel::Error, "recv_failed",
+                 {{"fd", fd}, {"error", std::strerror(errno)}});
     return (false);
   } else {
     client.buffer.append(buffer, check);
@@ -307,7 +383,7 @@ void Server::run() {
       const int err{errno};
       if (clients_poll[i].revents & (POLLERR | POLLNVAL | POLLHUP)) {
         if (clients_poll[i].revents & POLLHUP) {
-          logger.log(LogLevel::Info, "Connection terminated for fd {}\n",
+          logger.log(LogLevel::Debug, "Connection terminated for fd {}\n",
                      clients_poll[i].fd);
         } else {
           logger.log(LogLevel::Critical, "Error on fd {}: {}\n",

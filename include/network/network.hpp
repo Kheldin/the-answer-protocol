@@ -1,8 +1,9 @@
 #pragma once
 #include "player.hpp"
 #include "utils/logger.hpp"
-#include <nlohmann/json.hpp>
+#include <chrono>
 #include <functional>
+#include <nlohmann/json.hpp>
 #include <netinet/in.h>
 #include <poll.h>
 #include <string>
@@ -37,6 +38,36 @@ struct QuestProgress {
   bool completed{};
 };
 
+// Counts actions in a fixed time window, for abuse detection (README
+// "Server Logging"). hit() returns true once per window, when the count
+// first goes over the limit, so a flood is logged once and not per line.
+struct RateWindow {
+  std::chrono::steady_clock::time_point start{};
+  int count{};
+  bool reported{};
+
+  bool hit(std::chrono::steady_clock::time_point now,
+           std::chrono::steady_clock::duration window, int limit) {
+    if (now - start >= window) {
+      start = now;
+      count = 0;
+      reported = false;
+    }
+    if (++count > limit && !reported) {
+      reported = true;
+      return true;
+    }
+    return false;
+  }
+};
+
+// Abuse thresholds: legitimate play stays far below them (the GUI sends at
+// most 3 commands for one action).
+constexpr int FLOOD_MAX_COMMANDS{20}; // per client, per FLOOD_WINDOW
+constexpr std::chrono::seconds FLOOD_WINDOW{1};
+constexpr int RAPID_MAX_CONNECTIONS{10}; // per IP, per RAPID_WINDOW
+constexpr std::chrono::seconds RAPID_WINDOW{60};
+
 class Client {
 public:
   explicit Client(int p_fd, std::string p_ipv4) {
@@ -52,6 +83,7 @@ public:
   std::string ipv4{};
   std::string buffer{};
   bool discarding_line{false}; // skipping the rest of a too-long line
+  RateWindow commands_rate{};   // command flooding detection
   ConState state{ConState::Connected};
   Player player{};
   Fight fight{};
@@ -99,8 +131,16 @@ public:
   std::unordered_map<std::string, Group> groups{};
   unsigned int group_counter{}; // to build unique group ids
   std::unordered_map<std::string, std::vector<std::string>> room_items{};
+  // Rapid connection detection, per IP address
+  std::unordered_map<std::string, RateWindow> connections_rate{};
 
 private:
+  void check_command_flood(Client &client);
+  void log_world(std::string_view event, const Client &client,
+                 nlohmann::json fields);
+  void check_rapid_connections(const std::string &ip);
+  void log_rejected_line(const Client &client, std::string_view reason,
+                         nlohmann::json details = nlohmann::json::object());
   void accept_new_client();
   void add_client(int fd, std::string ipv4);
   void remove_client(int fd);

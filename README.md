@@ -37,7 +37,8 @@ statically: Homebrew's `libraylib.so` needs a newer glibc than Ubuntu 22.04
 has.
 
 Run the server **from the repository root**: it reads `data/world.json`
-relative to the current directory. It writes its log to `logfile`.
+relative to the current directory. It writes its log to `logfile` (see
+[Server logging](#server-logging)).
 
 Any TCP tool can talk to the server:
 
@@ -279,6 +280,88 @@ unique items. The `reward` field of the `QUEST` reply reads `"25 XP"`.
 
 **Additional commands.** None: no `ABANDON_QUEST` is needed while quests
 cannot fail.
+
+## Server logging
+
+The server logs to two places:
+
+- **`logfile`** (in the directory the server runs from): one JSON object per
+  line, for tools (`jq`, `grep`). The file is appended to, never truncated.
+- **The terminal**: the same entries in a readable form, coloured when the
+  output is a terminal. DEBUG and INFO go to **stdout**, WARNING and above to
+  **stderr**, so problems can be watched on their own:
+  `./server.out 2>errors.txt` or `./server.out >/dev/null`.
+
+**Format.** Every entry starts with the same three fields, followed by the
+entry's own fields:
+
+```json
+{"ts":"2026-12-08T14:44:44.917+01:00","level":"INFO","event":"item_taken","item":"testo","player":"alice","room":"muscu"}
+```
+
+| Field | Content |
+|---|---|
+| `ts` | Local time, ISO 8601, to the millisecond, with the UTC offset |
+| `level` | `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL` |
+| `event` | The entry type (tables below) |
+
+Player-controlled text is escaped by the JSON encoding, so a chat message
+cannot forge a log line. Lines that are not valid UTF-8 are never written to
+the log: only their size is.
+
+**Connections and traffic.**
+
+| `event` | Level | Fields | When |
+|---|---|---|---|
+| `server_started` | INFO | `port` | The server listens |
+| `client_connected` | INFO | `fd`, `ip` | A connection is accepted |
+| `client_disconnected` | INFO | `fd`, `ip`, `player`, `room`, `items_dropped` | A connection ends (QUIT, closed socket, error) |
+| `command` | INFO | `fd`, `ip`, `player`, `command`, `args` | Every command received, before it runs |
+| `command_rejected` | WARNING | `fd`, `ip`, `player`, `reason` (`unknown_command`, `invalid_utf8`, `line_too_long`), `command` or `bytes` | A line answered with `ERR 500` before reaching a command |
+| `response` | INFO (ERROR for 9xx) | `fd`, `ip`, `player`, `reply`, `error_code` for an `ERR` | Every reply sent to a client |
+| `event_sent` | INFO | `text`, `recipients` | Every `EVT` line, with the number of players who received it |
+
+**World state.** All have `player` and `room` (the room after the change).
+
+| `event` | Fields |
+|---|---|
+| `player_moved` | `from` |
+| `item_taken`, `item_dropped` | `item` |
+| `npc_talk` | `npc` |
+| `combat_round` | `npc`, `status`, `damage`, `damage_taken`, `player_hp`, `npc_hp`, plus `respawn` and `respawn_hp` on a defeat |
+| `quest_accepted` | `quest`, `npc` |
+| `quest_progress` | `quest`, `progress`, `goal` |
+| `quest_completed` | `quest`, `reward_xp` |
+| `group_created`, `group_joined`, `group_left` | `group` |
+
+Other entries have the type `message` and a free-text `msg` (for example a
+`poll()` failure, at CRITICAL).
+
+**Abuse detection.** Two patterns are detected and logged as WARNING:
+
+| `event` | Rule | Fields |
+|---|---|---|
+| `abuse_command_flood` | More than 20 lines from one connection in 1 second | `fd`, `ip`, `player`, `limit`, `window_s` |
+| `abuse_rapid_connections` | More than 10 connections from one IP in 60 seconds | `ip`, `limit`, `window_s` |
+
+Each is logged once per time window, not once per extra line, so a flood
+cannot fill the log. Normal play stays far below the limits: the GUI sends at
+most three commands for one action. Abuse is only logged, not blocked: the
+commands are still answered.
+
+**Monitoring.** Some useful commands:
+
+```sh
+tail -f logfile | jq -c 'select(.level != "INFO")'          # problems only
+jq -c 'select(.event | startswith("abuse_"))' logfile        # abuse patterns
+jq -r 'select(.event == "command") | .player // "(before CONNECT)"' logfile | sort | uniq -c
+jq -c 'select(.event == "combat_round" or (.event | startswith("quest_")))' logfile
+```
+
+**Performance.** One entry is a few hundred bytes. The file is flushed after
+each entry, so `tail -f` shows it at once. At this server's scale (a few
+commands per second) the cost is negligible next to the network I/O; a
+higher-traffic server would buffer writes or log from a separate thread.
 
 ## Networking
 
