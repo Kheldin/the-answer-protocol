@@ -45,6 +45,7 @@ public:
 private:
     Rectangle GetFeetHitbox(float x, float y) const;
     void HandleRoomTransitions();
+    void Respawn();
 
     std::unordered_map<std::string, Texture2D> _playerTextures;
     Texture2D _currentGuy{};
@@ -55,6 +56,9 @@ private:
 
     std::unique_ptr<Room> _reception, _lockerRoom, _muscu, _cardio, _pool, _climbing, _sauna, _massage, _parking;
     std::unique_ptr<InteractiveButton> _npcButton, _shopButton, _fightButton, _showerButton, _partnerButton;
+    // One enemy per room, as in world.json: muscu, cardio, pool
+    std::unique_ptr<InteractiveButton> _cardioFightButton, _poolFightButton;
+    const AssetManager* _manager{nullptr};
     std::unique_ptr<InteractiveButton> _pressButton, _benchButton, _treadmillButton;
 
     Rooms _currentRoom{Rooms::Reception};

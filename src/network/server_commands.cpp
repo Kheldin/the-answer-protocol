@@ -77,6 +77,7 @@ const json *find_quest(const json &world, std::string_view id) {
   return nullptr;
 }
 
+constexpr std::string_view not_in_combat{"ERR 407 NOT_IN_COMBAT\n"};
 } // namespace
 
 void Server::dispatch_command(Client &client, Command &command) {
@@ -95,6 +96,10 @@ void Server::dispatch_command(Client &client, Command &command) {
     quests(client, command);
   } else if (command.type == "ATTACK") {
     attack(client, command);
+  } else if (command.type == "DEFEND") {
+    defend(client, command);
+  } else if (command.type == "FLEE") {
+    flee(client, command);
   } else if (command.type == "STATUS") {
     status(client, command);
   } else if (command.type == "LOOK") {
@@ -263,19 +268,7 @@ void Server::move(Client &client, Command &command) {
                no_exit);
     return;
   }
-  const std::string previous{client.player.room};
-  client.player.room = std::move(destination);
-  broadcast(
-      std::format("EVT ROOM PRESENCE LEAVE {}\n", client.player.username),
-      [&](const Client &other) {
-        return other.fd != client.fd && other.player.room == previous;
-      });
-  broadcast(
-      std::format("EVT ROOM PRESENCE ENTER {}\n", client.player.username),
-      [&](const Client &other) {
-        return other.fd != client.fd && other.player.room == client.player.room;
-      });
-  client.fight = {}; // leaving the room ends the fight (flee)
+  change_room(client, std::move(destination));
   std::string res{std::format("OK room={}\n", client.player.room)};
   ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
   logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
@@ -442,24 +435,33 @@ void Server::status(Client &client, Command &command) {
     return;
   }
   // HP is the player's energy (items restore "HP / Energy"). The RFC leaves
-  // status values to implementers: "healthy", or "ko" once out of energy.
+  // status values to implementers: "combat" during a fight (with the enemy
+  // and its HP), otherwise "healthy" (or "ko" at 0 HP, which respawning
+  // normally prevents).
   const Player &player{client.player};
-  nlohmann::ordered_json res{
-      {"hp", player.getEnergy()},
-      {"max_hp", player.getMaxEnergy()},
-      {"status", player.getEnergy() > 0 ? "healthy" : "ko"}};
-  std::string msg{std::format("OK {}\n", res.dump())};
-  ::send(client.fd, msg.data(), msg.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
-  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, msg);
+  nlohmann::ordered_json res{{"hp", player.getEnergy()},
+                             {"max_hp", player.getMaxEnergy()}};
+  if (!client.fight.npc_id.empty()) {
+    res["status"] = "combat";
+    res["target"] = client.fight.npc_id;
+    res["target_hp"] = client.fight.npc_hp;
+  } else {
+    res["status"] = player.getEnergy() > 0 ? "healthy" : "ko";
+  }
+  send_msg(client, std::format("OK {}\n", res.dump()));
 }
 
+// Combat (README "Combat System"): each command is one round, and the player
+// always acts first (initiative), then the enemy hits back if still standing.
+//   ATTACK <npc>  deal 35 + bonus_damage (x1.5 right after a DEFEND)
+//   DEFEND        deal nothing, take half damage, next ATTACK is a riposte
+//   FLEE          end the fight, taking one last hit at half damage
+// The NPC's HP is per player (Client::fight): fights are not shared.
 void Server::attack(Client &client, Command &command) {
   static constexpr std::string_view npc_not_found{"ERR 404 NPC_NOT_FOUND\n"};
   static constexpr std::string_view not_hostile{"ERR 405 NPC_NOT_HOSTILE\n"};
   static constexpr std::string_view load_failed{"ERR 902 DATA_LOAD_FAILED\n"};
-  // Same numbers as the GUI fight mini-game
-  static constexpr int base_damage{35};
-  static constexpr int victory_xp{100};
+  static constexpr int base_damage{35}; // same as the GUI fight mini-game
 
   if (command.payload.empty()) {
     send_unknown_command(client);
@@ -468,26 +470,18 @@ void Server::attack(Client &client, Command &command) {
   const json &world{world_data()};
   if (world.is_discarded()) {
     logger.log(LogLevel::Error, load_failed);
-    ::send(client.fd, load_failed.data(), load_failed.size(),
-           MSG_NOSIGNAL | MSG_DONTWAIT);
+    send_msg(client, load_failed, LogLevel::Error);
     return;
   }
-
   std::string npc_id{};
   const json *npc{
       find_npc_in_room(world, client.player.room, command.payload, npc_id)};
   if (npc == nullptr) {
-    ::send(client.fd, npc_not_found.data(), npc_not_found.size(),
-           MSG_DONTWAIT | MSG_NOSIGNAL);
-    logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
-               npc_not_found);
+    send_msg(client, npc_not_found);
     return;
   }
   if (npc->value("role", "") != "enemy") {
-    ::send(client.fd, not_hostile.data(), not_hostile.size(),
-           MSG_DONTWAIT | MSG_NOSIGNAL);
-    logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
-               not_hostile);
+    send_msg(client, not_hostile);
     return;
   }
 
@@ -495,40 +489,131 @@ void Server::attack(Client &client, Command &command) {
   Player &player{client.player};
   Fight &fight{client.fight};
   if (fight.npc_id != npc_id) { // new fight: the NPC starts at full HP
-    fight.npc_id = npc_id;
-    fight.npc_hp = stats.value("hp", 1);
+    fight = {.npc_id = npc_id, .npc_hp = stats.value("hp", 1)};
   }
 
-  // One ATTACK is one round: the player hits, then the NPC hits back if it
-  // is still standing.
-  const int damage{base_damage + player.getBonusDamage()};
-  fight.npc_hp = std::max(0, fight.npc_hp - damage);
-  std::string_view result{"combat"};
-  if (fight.npc_hp == 0) {
-    result = "victory";
-    player.addXp(victory_xp);
-    advance_quests(client, "ATTACK", npc_id);
-  } else {
-    player.consumeEnergy(stats.value("damage", 0));
-    if (!player.hasEnergy()) {
-      result = "defeat";
-    }
+  int damage{base_damage + player.getBonusDamage()};
+  if (fight.riposte) { // the round after a DEFEND
+    damage = damage * 3 / 2;
+    fight.riposte = false;
   }
+  fight.npc_hp = std::max(0, fight.npc_hp - damage);
+  if (fight.npc_hp == 0) {
+    // Harder enemies are worth more: the reward is the enemy's max HP
+    player.addXp(stats.value("hp", 1));
+    advance_quests(client, "ATTACK", npc_id);
+    finish_combat_round(client, damage, 0, "victory");
+    return;
+  }
+  const int taken{stats.value("damage", 0)};
+  player.consumeEnergy(taken);
+  finish_combat_round(client, damage, taken,
+                      player.hasEnergy() ? "combat" : "defeat");
+}
+
+// Data of the NPC the player is fighting, or nullptr if not in a fight
+// (leaving the room ends a fight, so the NPC is always in the player's room).
+const json *Server::current_enemy(const Client &client) {
+  const json &world{world_data()};
+  if (client.fight.npc_id.empty() || world.is_discarded() ||
+      !world.contains("npcs") || !world["npcs"].contains(client.fight.npc_id)) {
+    return nullptr;
+  }
+  return &world["npcs"][client.fight.npc_id];
+}
+
+void Server::defend(Client &client, Command &command) {
+  if (!command.payload.empty()) {
+    send_unknown_command(client);
+    return;
+  }
+  const json *npc{current_enemy(client)};
+  if (npc == nullptr) {
+    send_msg(client, not_in_combat);
+    return;
+  }
+  const int taken{npc->value("stats", json::object()).value("damage", 0) / 2};
+  client.player.consumeEnergy(taken);
+  client.fight.riposte = true;
+  finish_combat_round(client, 0, taken,
+                      client.player.hasEnergy() ? "combat" : "defeat");
+}
+
+void Server::flee(Client &client, Command &command) {
+  if (!command.payload.empty()) {
+    send_unknown_command(client);
+    return;
+  }
+  const json *npc{current_enemy(client)};
+  if (npc == nullptr) {
+    send_msg(client, not_in_combat);
+    return;
+  }
+  // Turning your back costs one last hit, at half damage
+  const int taken{npc->value("stats", json::object()).value("damage", 0) / 2};
+  client.player.consumeEnergy(taken);
+  finish_combat_round(client, 0, taken,
+                      client.player.hasEnergy() ? "fled" : "defeat");
+}
+
+// End of every combat round (ATTACK, DEFEND, FLEE): reply to the player,
+// tell the other players in the room, log the result, and end the fight
+// unless it goes on. On defeat the player respawns in a safe room with half
+// their max HP (subject V.1).
+void Server::finish_combat_round(Client &client, int damage, int taken,
+                                 std::string_view status) {
+  static constexpr std::string_view respawn_room{"reception"};
+  Player &player{client.player};
+  const std::string npc_id{client.fight.npc_id};
+  const int npc_hp{client.fight.npc_hp};
 
   nlohmann::ordered_json res{{"attacker_hp", player.getEnergy()},
-                             {"target_hp", fight.npc_hp},
+                             {"target_hp", npc_hp},
                              {"damage", damage},
-                             {"status", result}};
-  if (result != "combat") {
-    fight = {};
+                             {"damage_taken", taken},
+                             {"status", status}};
+  if (status == "defeat") {
+    player.restoreEnergy(player.getMaxEnergy() / 2);
+    res["respawn"] = respawn_room;
+    res["respawn_hp"] = player.getEnergy();
   }
-  if (result == "defeat") {
-    player.restoreEnergy(player.getMaxEnergy());
+  if (status != "combat") {
+    client.fight = {};
   }
 
-  std::string msg{std::format("OK {}\n", res.dump())};
-  ::send(client.fd, msg.data(), msg.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
-  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, msg);
+  logger.log(LogLevel::Info,
+             "Combat: {} vs {}: {} (damage={} taken={} player_hp={} "
+             "npc_hp={})",
+             player.username, npc_id, status, damage, taken,
+             res["attacker_hp"].get<int>(), npc_hp);
+  broadcast(std::format("EVT ROOM COMBAT {} {} {} damage={} target_hp={}\n",
+                        player.username, npc_id, status, damage, npc_hp),
+            [&](const Client &other) {
+              return other.fd != client.fd &&
+                     other.player.room == player.room;
+            });
+  send_msg(client, std::format("OK {}\n", res.dump()));
+  if (status == "defeat" && player.room != respawn_room) {
+    change_room(client, std::string{respawn_room});
+  }
+}
+
+// Move a player and tell both rooms (MOVE, and respawn after a defeat).
+// Leaving a room ends any fight.
+void Server::change_room(Client &client, std::string destination) {
+  const std::string previous{client.player.room};
+  client.player.room = std::move(destination);
+  client.fight = {};
+  broadcast(
+      std::format("EVT ROOM PRESENCE LEAVE {}\n", client.player.username),
+      [&](const Client &other) {
+        return other.fd != client.fd && other.player.room == previous;
+      });
+  broadcast(
+      std::format("EVT ROOM PRESENCE ENTER {}\n", client.player.username),
+      [&](const Client &other) {
+        return other.fd != client.fd && other.player.room == client.player.room;
+      });
 }
 
 void Server::quest(Client &client, Command &command) {
