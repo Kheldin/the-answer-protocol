@@ -126,10 +126,18 @@ void Server::dispatch_command(Client &client, Command &command) {
   return;
 }
 
+// A change of the world state (subject V.1: item movements, NPC
+// interactions, combat results, quest progress), with who and where.
+void Server::log_world(std::string_view event, const Client &client,
+                       nlohmann::json fields) {
+  fields["player"] = client.player.username;
+  fields["room"] = client.player.room;
+  logger.event(LogLevel::Info, event, std::move(fields));
+}
+
 void Server::send_not_auth_err(int fd) {
   static constexpr std::string_view err{"ERR 205 NOT_AUTHENTICATED\n"};
-  ::send(fd, err.data(), err.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
-  logger.log(LogLevel::Warning, "File descriptor {}: {}", fd, err);
+  send_msg(clients.at(fd), err, LogLevel::Warning);
 }
 
 void Server::connect(Client &client, Command &command) {
@@ -142,51 +150,33 @@ void Server::connect(Client &client, Command &command) {
       "ERR 203 ALREADY_CONNECTED\n"};
   static constexpr std::string_view connected{"OK connected\n"};
   if (client.state == ConState::Authenticated) {
-    ::send(client.fd, already_connected.data(), already_connected.size(),
-           MSG_DONTWAIT | MSG_NOSIGNAL);
-    logger.log(LogLevel::Warning, "Player {}: {}", client.player.username,
-               already_connected);
+    send_msg(client, already_connected, LogLevel::Warning);
     return;
   }
   if (command.payload == "") {
-    ::send(client.fd, empty_payload.data(), empty_payload.size(),
-           MSG_DONTWAIT | MSG_NOSIGNAL);
-    logger.log(LogLevel::Warning, "File descriptor {}: {}", client.fd,
-               empty_payload);
+    send_msg(client, empty_payload, LogLevel::Warning);
     return;
   };
   if (has_whitespace(command.payload)) {
-    ::send(client.fd, space_in_name.data(), space_in_name.size(),
-           MSG_DONTWAIT | MSG_NOSIGNAL);
-    logger.log(LogLevel::Warning, "File descriptor {}: {}", client.fd,
-               space_in_name);
+    send_msg(client, space_in_name, LogLevel::Warning);
     return;
   }
   // Names are sent to other players in events: a control character could
   // manipulate their terminal (RFC 9.2)
   if (has_control_chars(command.payload)) {
-    ::send(client.fd, invalid_name.data(), invalid_name.size(),
-           MSG_DONTWAIT | MSG_NOSIGNAL);
-    logger.log(LogLevel::Warning, "File descriptor {}: {}", client.fd,
-               invalid_name);
+    send_msg(client, invalid_name, LogLevel::Warning);
     return;
   }
   for (const auto &[fd, p_client] : clients) {
     // Case-insensitive, so "Bob" and "bob" can't both exist: names are
     // matched case-insensitively by GROUP INVITE / GROUP JOIN.
     if (iequals(p_client.player.username, command.payload)) {
-      ::send(client.fd, name_used.data(), name_used.size(),
-             MSG_DONTWAIT | MSG_NOSIGNAL);
-      logger.log(LogLevel::Error, "File descriptor {}: {}", client.fd,
-                 name_used);
+      send_msg(client, name_used, LogLevel::Warning);
       return;
     }
   }
   client.player.username = command.payload;
-  ::send(client.fd, connected.data(), connected.size(),
-         MSG_DONTWAIT | MSG_NOSIGNAL);
-  logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
-             connected);
+  send_msg(client, connected);
   client.state = ConState::Authenticated;
   broadcast(
       std::format("EVT ROOM PRESENCE ENTER {}\n", client.player.username),
@@ -205,8 +195,7 @@ void Server::quit(Client &client, Command &command) {
     return;
   }
   static constexpr std::string_view bye{"OK bye\n"};
-  ::send(client.fd, bye.data(), bye.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
-  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, bye);
+  send_msg(client, bye);
   client.state = ConState::Terminated;
 }
 
@@ -216,8 +205,7 @@ void Server::who(Client &client, Command &command) {
     return;
   }
   std::string res{std::format("OK players={}\n", count_players())};
-  ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
-  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
+  send_msg(client, res);
 }
 
 void Server::move(Client &client, Command &command) {
@@ -232,18 +220,13 @@ void Server::move(Client &client, Command &command) {
     return;
   }
   if (iequals(client.player.room, target)) {
-    ::send(client.fd, already_in_room.data(), already_in_room.size(),
-           MSG_NOSIGNAL | MSG_DONTWAIT);
-    logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
-               already_in_room);
+    send_msg(client, already_in_room);
     return;
   }
 
   const json &world{world_data()};
   if (world.is_discarded()) {
-    logger.log(LogLevel::Error, load_failed);
-    ::send(client.fd, load_failed.data(), load_failed.size(),
-           MSG_NOSIGNAL | MSG_DONTWAIT);
+    send_msg(client, load_failed, LogLevel::Error);
     return;
   }
 
@@ -262,16 +245,12 @@ void Server::move(Client &client, Command &command) {
   }
 
   if (destination.empty()) {
-    ::send(client.fd, no_exit.data(), no_exit.size(),
-           MSG_DONTWAIT | MSG_NOSIGNAL);
-    logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
-               no_exit);
+    send_msg(client, no_exit);
     return;
   }
   change_room(client, std::move(destination));
   std::string res{std::format("OK room={}\n", client.player.room)};
-  ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
-  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
+  send_msg(client, res);
 }
 
 void Server::talk(Client &client, Command &command) {
@@ -286,9 +265,7 @@ void Server::talk(Client &client, Command &command) {
   static constexpr std::string_view load_failed{"ERR 902 DATA_LOAD_FAILED\n"};
   const json &world{world_data()};
   if (world.is_discarded()) {
-    logger.log(LogLevel::Error, load_failed);
-    ::send(client.fd, load_failed.data(), load_failed.size(),
-           MSG_NOSIGNAL | MSG_DONTWAIT);
+    send_msg(client, load_failed, LogLevel::Error);
     return;
   }
 
@@ -296,10 +273,7 @@ void Server::talk(Client &client, Command &command) {
   const json *npc{find_npc_in_room(world, client.player.room, target, npc_id)};
 
   if (npc == nullptr) {
-    ::send(client.fd, npc_not_found.data(), npc_not_found.size(),
-           MSG_DONTWAIT | MSG_NOSIGNAL);
-    logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
-               npc_not_found);
+    send_msg(client, npc_not_found);
     return;
   }
 
@@ -315,8 +289,8 @@ void Server::talk(Client &client, Command &command) {
   std::ranges::replace(dialogue, '\n', ' ');
   std::ranges::replace(dialogue, '\r', ' ');
   std::string res{std::format("OK {}\n", dialogue)};
-  ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
-  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
+  send_msg(client, res);
+  log_world("npc_talk", client, {{"npc", npc_id}});
   advance_quests(client, "TALK", npc_id);
 }
 
@@ -326,8 +300,7 @@ void Server::inventory(Client &client, Command &command) {
     return;
   }
   std::string res{std::format("OK {}\n", json(client.player.inventory).dump())};
-  ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
-  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
+  send_msg(client, res);
 }
 
 void Server::load_room_items() {
@@ -351,17 +324,14 @@ void Server::take(Client &client, Command &command) {
   std::vector<std::string> &here{room_items[client.player.room]};
   auto item{find_item(here, command.payload)};
   if (item == here.end()) {
-    ::send(client.fd, not_found.data(), not_found.size(),
-           MSG_DONTWAIT | MSG_NOSIGNAL);
-    logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
-               not_found);
+    send_msg(client, not_found);
     return;
   }
   std::string res{std::format("OK taken={}\n", *item)};
+  log_world("item_taken", client, {{"item", *item}});
   client.player.inventory.push_back(std::move(*item));
   here.erase(item);
-  ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
-  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
+  send_msg(client, res);
   advance_quests(client, "TAKE", client.player.inventory.back());
 }
 
@@ -374,17 +344,14 @@ void Server::drop(Client &client, Command &command) {
   std::vector<std::string> &held{client.player.inventory};
   auto item{find_item(held, command.payload)};
   if (item == held.end()) {
-    ::send(client.fd, not_held.data(), not_held.size(),
-           MSG_DONTWAIT | MSG_NOSIGNAL);
-    logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
-               not_held);
+    send_msg(client, not_held);
     return;
   }
   std::string res{std::format("OK dropped={}\n", *item)};
+  log_world("item_dropped", client, {{"item", *item}});
   room_items[client.player.room].push_back(std::move(*item));
   held.erase(item);
-  ::send(client.fd, res.data(), res.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
-  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, res);
+  send_msg(client, res);
 }
 
 void Server::look(Client &client, Command &command) {
@@ -395,9 +362,7 @@ void Server::look(Client &client, Command &command) {
   }
   const json &world{world_data()};
   if (world.is_discarded()) {
-    logger.log(LogLevel::Error, load_failed);
-    ::send(client.fd, load_failed.data(), load_failed.size(),
-           MSG_NOSIGNAL | MSG_DONTWAIT);
+    send_msg(client, load_failed, LogLevel::Error);
     return;
   }
 
@@ -425,8 +390,7 @@ void Server::look(Client &client, Command &command) {
                              {"npcs", room.value("npcs", json::array())}};
 
   std::string msg{std::format("OK {}\n", res.dump())};
-  ::send(client.fd, msg.data(), msg.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
-  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, msg);
+  send_msg(client, msg);
 }
 
 void Server::status(Client &client, Command &command) {
@@ -469,7 +433,6 @@ void Server::attack(Client &client, Command &command) {
   }
   const json &world{world_data()};
   if (world.is_discarded()) {
-    logger.log(LogLevel::Error, load_failed);
     send_msg(client, load_failed, LogLevel::Error);
     return;
   }
@@ -581,11 +544,17 @@ void Server::finish_combat_round(Client &client, int damage, int taken,
     client.fight = {};
   }
 
-  logger.log(LogLevel::Info,
-             "Combat: {} vs {}: {} (damage={} taken={} player_hp={} "
-             "npc_hp={})",
-             player.username, npc_id, status, damage, taken,
-             res["attacker_hp"].get<int>(), npc_hp);
+  json round{{"npc", npc_id},
+             {"status", status},
+             {"damage", damage},
+             {"damage_taken", taken},
+             {"player_hp", res["attacker_hp"]},
+             {"npc_hp", npc_hp}};
+  if (status == "defeat") {
+    round["respawn"] = respawn_room;
+    round["respawn_hp"] = player.getEnergy();
+  }
+  log_world("combat_round", client, std::move(round));
   broadcast(std::format("EVT ROOM COMBAT {} {} {} damage={} target_hp={}\n",
                         player.username, npc_id, status, damage, npc_hp),
             [&](const Client &other) {
@@ -603,6 +572,7 @@ void Server::finish_combat_round(Client &client, int damage, int taken,
 void Server::change_room(Client &client, std::string destination) {
   const std::string previous{client.player.room};
   client.player.room = std::move(destination);
+  log_world("player_moved", client, {{"from", previous}});
   client.fight = {};
   broadcast(
       std::format("EVT ROOM PRESENCE LEAVE {}\n", client.player.username),
@@ -626,18 +596,13 @@ void Server::quest(Client &client, Command &command) {
   }
   const json &world{world_data()};
   if (world.is_discarded()) {
-    logger.log(LogLevel::Error, load_failed);
-    ::send(client.fd, load_failed.data(), load_failed.size(),
-           MSG_NOSIGNAL | MSG_DONTWAIT);
+    send_msg(client, load_failed, LogLevel::Error);
     return;
   }
   std::string npc_id{};
   if (find_npc_in_room(world, client.player.room, command.payload, npc_id) ==
       nullptr) {
-    ::send(client.fd, npc_not_found.data(), npc_not_found.size(),
-           MSG_DONTWAIT | MSG_NOSIGNAL);
-    logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
-               npc_not_found);
+    send_msg(client, npc_not_found);
     return;
   }
 
@@ -654,6 +619,7 @@ void Server::quest(Client &client, Command &command) {
     if (taken == client.quests.end()) {
       client.quests.push_back(
           {.id = id, .progress = 0, .goal = candidate.value("count", 1)});
+      log_world("quest_accepted", client, {{"quest", id}, {"npc", npc_id}});
       offered = find_quest(world, id);
       break;
     }
@@ -664,10 +630,7 @@ void Server::quest(Client &client, Command &command) {
     }
   }
   if (offered == nullptr) {
-    ::send(client.fd, no_quest.data(), no_quest.size(),
-           MSG_DONTWAIT | MSG_NOSIGNAL);
-    logger.log(LogLevel::Info, "Player {}: {}", client.player.username,
-               no_quest);
+    send_msg(client, no_quest);
     return;
   }
 
@@ -677,8 +640,7 @@ void Server::quest(Client &client, Command &command) {
       {"reward", std::format("{} XP", offered->value("reward_xp", 0))},
       {"status", status}};
   std::string msg{std::format("OK {}\n", res.dump())};
-  ::send(client.fd, msg.data(), msg.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
-  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, msg);
+  send_msg(client, msg);
 }
 
 void Server::quests(Client &client, Command &command) {
@@ -698,8 +660,7 @@ void Server::quests(Client &client, Command &command) {
     }
   }
   std::string msg{std::format("OK {}\n", res.dump())};
-  ::send(client.fd, msg.data(), msg.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
-  logger.log(LogLevel::Info, "Player {}: {}", client.player.username, msg);
+  send_msg(client, msg);
 }
 
 // Called after a successful TALK, TAKE or ATTACK victory: advance the
@@ -715,11 +676,16 @@ void Server::advance_quests(Client &client, std::string_view type,
       continue;
     }
     ++quest.progress;
+    log_world("quest_progress", client,
+              {{"quest", quest.id},
+               {"progress", quest.progress},
+               {"goal", quest.goal}});
     if (quest.progress >= quest.goal) {
       quest.completed = true;
       client.player.addXp(data->value("reward_xp", 0));
-      logger.log(LogLevel::Info, "Player {}: completed quest {}",
-                 client.player.username, quest.id);
+      log_world("quest_completed", client,
+                {{"quest", quest.id},
+                 {"reward_xp", data->value("reward_xp", 0)}});
     }
   }
 }
