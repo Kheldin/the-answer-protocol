@@ -7,6 +7,7 @@
 #include <cerrno>
 #include <csignal>
 #include <cstddef>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
@@ -23,14 +24,14 @@
 #include <unistd.h>
 
 static constexpr std::array<std::string_view, 17> COMMANDS{
-    "CONNECT", "LOOK",   "QUIT",  "WHO",    "GROUP",  "MOVE",
-    "TALK",    "INVENTORY", "TAKE", "DROP", "STATUS", "ATTACK",
-    "QUEST",   "QUESTS", "CHAT", "DEFEND", "FLEE"};
+    "CONNECT", "LOOK",      "QUIT", "WHO",    "GROUP",  "MOVE",
+    "TALK",    "INVENTORY", "TAKE", "DROP",   "STATUS", "ATTACK",
+    "QUEST",   "QUESTS",    "CHAT", "DEFEND", "FLEE"};
 
 std::atomic<bool> is_running{false};
 
 Server::Server() {
-  load_room_items();
+  load_world();
   // AF_INET: IPv4 protocol
   // SOCK_STREAM: 2-way connection-based byte streams
   errno = 0;
@@ -70,13 +71,13 @@ Server::Server() {
   add_client(monitor.fd, static_cast<std::string>(buf));
 }
 
+// A destructor must not throw: report errors with the C functions
 Server::~Server() {
   errno = 0;
   for (pollfd sock : clients_poll) {
     if (close(sock.fd) == -1) {
-      std::println(std::cerr, "An error happended when closing fd {}.",
-                   sock.fd);
-      std::println(std::cerr, "{}", strerror(errno));
+      std::fprintf(stderr, "An error happened when closing fd %d: %s\n",
+                   sock.fd, strerror(errno));
     }
   }
 }
@@ -93,35 +94,35 @@ void Server::add_client(int fd, std::string ipv4) {
 }
 
 void Server::remove_client(int fd) {
-  Player &player{clients.at(fd).player};
-  nlohmann::json fields{{"fd", fd}, {"ip", clients.at(fd).ipv4}};
-  if (!player.username.empty()) {
-    fields["player"] = player.username;
-    fields["room"] = player.room;
-    fields["items_dropped"] = player.inventory; // left in the room
+  Client &client{clients.at(fd)};
+  // A username is only set by a successful CONNECT
+  const std::string username{client.player.username};
+  const std::string room{client.player.room};
+
+  nlohmann::json fields{{"fd", fd}, {"ip", client.ipv4}};
+  if (!username.empty()) {
+    fields["player"] = username;
+    fields["room"] = room;
+    fields["items_dropped"] = client.player.inventory; // left in the room
   }
   logger.event(LogLevel::Info, "client_disconnected", std::move(fields));
-  // A username is only set by a successful CONNECT (the state may already
-  // be Terminated after QUIT).
-  const bool was_playing{!player.username.empty()};
-  std::vector<std::string> &room{room_items[player.room]};
-  room.insert(room.end(), player.inventory.begin(), player.inventory.end());
-  player.inventory.clear();
-  if (!player.group.empty()) {
-    remove_from_group(clients.at(fd)); // sends EVT GROUP LEAVE
-  }
-  if (was_playing) {
-    const std::string room{player.room};
-    broadcast(std::format("EVT ROOM PRESENCE LEAVE {}\n", player.username),
-              [&](const Client &other) {
-                return other.fd != fd && other.player.room == room;
-              });
+
+  // Remove the player's state first (subject IV), then tell the others.
+  // What they carried stays in the room: items are unique.
+  std::vector<std::string> &floor{room_items[room]};
+  floor.insert(floor.end(), client.player.inventory.begin(),
+               client.player.inventory.end());
+  if (!client.player.group.empty()) {
+    remove_from_group(client); // leaves the group, then tells its members
   }
   clients.erase(fd);
-  if (was_playing) {
-    broadcast(std::format("EVT STATS players={}\n", count_players()),
-              [](const Client &) { return true; });
+  if (username.empty()) {
+    return;
   }
+  broadcast(std::format("EVT ROOM PRESENCE LEAVE {}\n", username),
+            [&](const Client &other) { return other.player.room == room; });
+  broadcast(std::format("EVT STATS players={}\n", count_players()),
+            [](const Client &) { return true; });
 }
 
 void Server::start_listening() {
@@ -315,7 +316,15 @@ void Server::process_msg(Client &client) {
     fields["command"] = command.type;
     fields["args"] = command.payload;
     logger.event(LogLevel::Info, "command", std::move(fields));
-    dispatch_command(client, command);
+    try {
+      dispatch_command(client, command);
+    } catch (const std::exception &e) {
+      // A bug in one command must not stop the server for every player
+      logger.event(
+          LogLevel::Error, "command_failed",
+          {{"fd", client.fd}, {"command", command.type}, {"error", e.what()}});
+      send_msg(client, "ERR 902 INTERNAL_ERROR\n", LogLevel::Error);
+    }
   }
   // No newline in a full buffer: the line is too long. Reject it once and
   // ignore the rest of it until its newline arrives.
@@ -425,7 +434,7 @@ int main(void) {
   sa.sa_handler = &handle_sigint;
   sigfillset(&sa.sa_mask);
   if (sigaction(SIGINT, &sa, nullptr) == -1) {
-    std::cerr << "sigaction error" << "\n";
+    std::perror("sigaction");
     return (EXIT_FAILURE);
   }
   try {
@@ -433,8 +442,8 @@ int main(void) {
     server.start_listening();
     server.run();
     return (EXIT_SUCCESS);
-  } catch (std::exception &e) {
-    std::println(std::cerr, "A standard exception was caught, with message:{} ",
-                 e.what());
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "Server stopped: %s\n", e.what());
   }
+  return (EXIT_FAILURE);
 }

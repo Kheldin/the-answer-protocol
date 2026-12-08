@@ -23,16 +23,24 @@ GUIFLAGS		= $(RAYLIB_LIB) -lGL -lm -lpthread -ldl -lrt -lX11
 OBJ_DIR     = obj
 
 SERVER_SRCS = src/network/server.cpp src/utils/logger.cpp src/network/server_commands.cpp src/utils/utils.cpp src/network/group_commands.cpp src/player.cpp
-CLI_SRCS    = src/cli/cli_client.cpp src/cli/cli_main.cpp
+CLI_SRCS    = src/cli/cli_client.cpp src/cli/cli_main.cpp src/utils/utils.cpp
 GUI_SRCS	= src/gui/client_gui.cpp src/gui/asset_manager.cpp src/gui/button.cpp \
-			  src/gui/room.cpp src/gui/inventory.cpp src/gui/item.cpp src/gui/quest.cpp \
-			  src/gui/quest_log.cpp src/player.cpp src/gui/world_controller.cpp src/gui/mini_games.cpp \
-			  src/gui/hud_renderer.cpp src/gui/game_app.cpp src/cli/cli_client.cpp src/gui/chat_box.cpp
+			  src/gui/room.cpp src/gui/inventory.cpp \
+			  src/gui/quest_log.cpp src/gui/world_controller.cpp src/gui/mini_games.cpp \
+			  src/gui/hud_renderer.cpp src/gui/game_app.cpp src/cli/cli_client.cpp src/gui/chat_box.cpp \
+			  src/utils/utils.cpp
 
 SERVER_OBJS = $(SERVER_SRCS:%.cpp=$(OBJ_DIR)/%.o)
 CLI_OBJS    = $(CLI_SRCS:%.cpp=$(OBJ_DIR)/%.o)
 GUI_OBJS    = $(GUI_SRCS:%.cpp=$(OBJ_DIR)/%.o)
 DEPS        = $(SERVER_OBJS:.o=.d) $(CLI_OBJS:.o=.d) $(GUI_OBJS:.o=.d)
+
+# Linting: every source built, and the headers
+LINT_SRCS   = $(sort $(SERVER_SRCS) $(CLI_SRCS) $(GUI_SRCS))
+LINT_HDRS   = $(sort $(wildcard include/*.hpp include/*/*.hpp))
+TIDY_FLAGS  = -stdlib=libc++ -std=c++23 -Iinclude $(NLOHMANN_INC) $(RAYLIB_INC)
+CLANG_FORMAT ?= clang-format
+CLANG_TIDY   ?= clang-tidy
 
 all: $(SERVER_NAME) $(CLI_NAME) $(GUI_NAME)
 
@@ -55,14 +63,26 @@ install:
 	brew install nlohmann-json raylib
 
 run-server: $(SERVER_NAME)
-	# ./$(SERVER_NAME)
-	valgrind -s --leak-check=full --show-leak-kinds=all --track-fds=yes ./$(SERVER_NAME) 
+	./$(SERVER_NAME)
+
+# The server under valgrind: memory leaks and file descriptors left open
+run-server-valgrind: $(SERVER_NAME)
+	valgrind -s --leak-check=full --show-leak-kinds=all --track-fds=yes ./$(SERVER_NAME)
 
 run-client: $(CLI_NAME)
 	./$(CLI_NAME)
 
 run-client-gui: $(GUI_NAME)
 	./$(GUI_NAME)
+
+# Style (.clang-format) and static analysis (.clang-tidy): fails on any
+# finding. make format applies the style.
+lint:
+	$(CLANG_FORMAT) --dry-run --Werror $(LINT_SRCS) $(LINT_HDRS)
+	$(CLANG_TIDY) --quiet $(LINT_SRCS) -- $(TIDY_FLAGS)
+
+format:
+	$(CLANG_FORMAT) -i $(LINT_SRCS) $(LINT_HDRS)
 
 clean:
 	rm -rf $(OBJ_DIR)
@@ -74,4 +94,4 @@ re: fclean all
 
 -include $(DEPS)
 
-.PHONY: all install clean fclean re run-server run-client run-client-gui
+.PHONY: all install clean fclean re run-server run-server-valgrind run-client run-client-gui lint format

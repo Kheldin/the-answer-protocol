@@ -12,7 +12,6 @@
     },
     "ui": {
       "buttons": "src/gui/assets/interactions/touch.png",
-      "shop": "src/gui/assets/shop.png",
       "fight_bg": "src/gui/assets/background/fight_background.png",
       "fight_left": "src/gui/assets/left_fight.png",
       "fight_right": "src/gui/assets/right_fight.png",
@@ -158,7 +157,7 @@
       "name": "Sauna",
       "description": "85C dry sauna for post-workout recovery.",
       "background": "src/gui/assets/background/sauna.png",
-      "exits": { "east": "climbing", "south": "cardio", "west": "massage" },
+      "exits": { "east": "climbing", "west": "massage" },
       "npcs": [],
       "items": [],
       "hitboxes": []
@@ -167,7 +166,7 @@
       "name": "Massage",
       "description": "Optional quiet recovery room off the sauna.",
       "background": "src/gui/assets/background/massage.png",
-      "exits": { "east": "sauna" },
+      "exits": { "east": "sauna", "west": "cardio" },
       "npcs": [],
       "items": [],
       "hitboxes": []
@@ -176,7 +175,7 @@
       "name": "Cardio",
       "description": "Treadmills and assault bikes.",
       "background": "src/gui/assets/background/cardio.png",
-      "exits": { "north": "sauna", "west": "muscu" },
+      "exits": { "west": "muscu", "east": "massage" },
       "npcs": ["cardio_queen"],
       "items": ["creatine"],
       "hitboxes": [

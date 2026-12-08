@@ -1,31 +1,36 @@
 #pragma once
-#include "raylib.h"
-#include "gui/item.hpp"
 #include "gui/asset_manager.hpp"
+#include "raylib.h"
 #include <string>
 #include <vector>
 
+// The player's items, as the server's INVENTORY reply lists them. The only
+// action is DROP (the RFC has no command to use an item).
 class Inventory {
 public:
-    explicit Inventory(AssetManager& manager);
+  explicit Inventory(const AssetManager &manager) : _manager(&manager) {}
 
-    void Toggle();
-    bool IsOpen() const;
-    void SetOpen(bool open);
+  void Toggle() { SetOpen(!_isOpen); }
+  bool IsOpen() const { return _isOpen; }
+  void SetOpen(bool open);
 
-    void AddItem(const Item& newItem);
-    void RemoveItem(int index, int quantity = 1);
-    void Clear() { _items.clear(); }
+  void SetItems(std::vector<std::string> itemIds);
 
-    std::string Update(Vector2 mousePos, int screenWidth, int screenHeight, int& playerHP, int maxHP);
-    void Draw(int screenWidth, int screenHeight) const;
+  // Returns "DROP <id>" when the player drops the selected item, or ""
+  std::string Update(Vector2 mousePos, int screenWidth, int screenHeight);
+  void Draw(int screenWidth, int screenHeight) const;
 
 private:
-    bool isOpen = false;
-    int selectedIndex = -1;
-    std::vector<Item> _items;
+  static constexpr int COLS = 4;
+  static constexpr int ROWS = 3;
+  static constexpr int MAX_SLOTS = COLS * ROWS;
 
-    static constexpr int COLS = 4;
-    static constexpr int ROWS = 3;
-    static constexpr int MAX_SLOTS = COLS * ROWS;
+  Rectangle Panel(int screenWidth, int screenHeight) const;
+  Rectangle Slot(const Rectangle &panel, int index) const;
+  Rectangle DropButton(const Rectangle &panel) const;
+
+  const AssetManager *_manager;
+  bool _isOpen{false};
+  int _selected{-1};
+  std::vector<std::string> _items; // item ids
 };

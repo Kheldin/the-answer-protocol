@@ -21,6 +21,7 @@ public:
   int getLevel() const { return _level; }
   int getXp() const { return _xp; }
   int getBonusDamage() const { return _bonusDamage; }
+  int getXpForNextLevel() const { return _level * 100; }
   bool hasEnergy(int cost = 1) const { return _energy >= cost; }
   void setBonusDamage(int bonus) { _bonusDamage = bonus; }
 
@@ -37,6 +38,4 @@ private:
   int _level{1};
   int _xp{0};
   int _bonusDamage{0};
-
-  int xpForNextLevel() const { return _level * 100; }
 };

@@ -1,8 +1,90 @@
 #include "gui/world_controller.hpp"
 #include "gui/ui_font.hpp"
+#include <algorithm>
 
-void WorldController::Init(AssetManager &manager, int screenWidth,
-                           int screenHeight) {
+namespace {
+
+// A door: the zone of a room that uses it (player position), the RFC
+// direction sent with MOVE, the room behind it and where the player appears
+// there. The directions match the exits in data/world.json: the left door
+// of the top wall goes west, the right one east.
+struct Door {
+  Rooms room;
+  Rectangle zone;
+  const char *direction;
+  Rooms to;
+  Vector2 arrival;
+};
+
+constexpr Door kDoors[] = {
+    {Rooms::Reception,
+     {150, 0, 120, 160},
+     "west",
+     Rooms::LockerRoom,
+     {1650, 270}},
+    {Rooms::Reception, {1650, 0, 200, 160}, "east", Rooms::Muscu, {100, 170}},
+    {Rooms::Reception,
+     {800, 900, 200, 180},
+     "south",
+     Rooms::Parking,
+     {920, 300}},
+    {Rooms::LockerRoom, {150, 0, 120, 160}, "west", Rooms::Pool, {1650, 270}},
+    {Rooms::LockerRoom,
+     {1650, 0, 200, 160},
+     "east",
+     Rooms::Reception,
+     {200, 250}},
+    {Rooms::Pool, {150, 0, 120, 160}, "west", Rooms::Climbing, {1650, 270}},
+    {Rooms::Pool, {1650, 0, 200, 160}, "east", Rooms::LockerRoom, {220, 250}},
+    {Rooms::Climbing, {150, 0, 120, 160}, "west", Rooms::Sauna, {1650, 270}},
+    {Rooms::Climbing, {1650, 0, 200, 160}, "east", Rooms::Pool, {250, 180}},
+    {Rooms::Sauna, {150, 0, 120, 160}, "west", Rooms::Massage, {1650, 270}},
+    {Rooms::Sauna, {1550, 0, 200, 160}, "east", Rooms::Climbing, {180, 230}},
+    {Rooms::Massage, {150, 0, 120, 160}, "west", Rooms::Cardio, {1650, 240}},
+    {Rooms::Massage, {1550, 0, 200, 160}, "east", Rooms::Sauna, {180, 230}},
+    {Rooms::Cardio, {0, 0, 70, 160}, "west", Rooms::Muscu, {1710, 180}},
+    {Rooms::Cardio, {1650, 0, 200, 160}, "east", Rooms::Massage, {180, 250}},
+    {Rooms::Muscu, {0, 0, 70, 160}, "west", Rooms::Reception, {1650, 270}},
+    {Rooms::Muscu, {1650, 0, 200, 160}, "east", Rooms::Cardio, {80, 200}},
+    {Rooms::Parking, {850, 0, 150, 260}, "north", Rooms::Reception, {900, 850}},
+};
+
+// Size of the player sprite: the backgrounds are not drawn at the same scale
+float RoomScale(Rooms room) {
+  switch (room) {
+  case Rooms::Climbing:
+  case Rooms::Sauna:
+  case Rooms::Massage:
+    return 0.8f;
+  case Rooms::Parking:
+    return 0.7f;
+  default:
+    return 0.6f;
+  }
+}
+
+// Where the room's items (the first one, the others go right) and the other
+// players are drawn: on the floor, where the player can walk. Cardio and
+// muscu only have a narrow strip of floor.
+struct Layout {
+  Vector2 items;
+  Vector2 players;
+};
+
+Layout RoomLayout(Rooms room) {
+  switch (room) {
+  case Rooms::Cardio:
+    return {{800, 370}, {300, 205}};
+  case Rooms::Muscu:
+    return {{900, 345}, {1150, 180}};
+  default:
+    return {{700, 700}, {1000, 450}};
+  }
+}
+
+} // namespace
+
+void WorldController::Init(AssetManager &manager) {
   _manager = &manager;
   _playerTextures = manager.getPlayerTextures();
   _currentGuy = _playerTextures.at("guy_front");
@@ -11,529 +93,265 @@ void WorldController::Init(AssetManager &manager, int screenWidth,
   _bframeWidth = (float)_buttonsTex.width / 1.9f;
   _bframeHeight = (float)_buttonsTex.height / 3.0f;
 
-  auto makeBtn = [&](float x, float y, const std::string &dialog) {
-    Rectangle pos = {x, y, _bframeWidth * 0.2f, _bframeHeight * 0.2f};
-    Rectangle zone = {pos.x - 250.0f, pos.y - 50.0f, pos.width + 350.0f,
-                      pos.height + 280.0f};
-    return std::make_unique<InteractiveButton>(pos, zone, dialog);
+  _rooms.emplace(Rooms::Reception, Room(manager.getReceptionTextures(),
+                                        manager.getReceptionHitboxes()));
+  _rooms.emplace(Rooms::LockerRoom, Room(manager.getLockerRoomTextures(),
+                                         manager.getLockerRoomHitboxes()));
+  _rooms.emplace(Rooms::Muscu,
+                 Room(manager.getMuscuTextures(), manager.getMuscuHitboxes()));
+  _rooms.emplace(Rooms::Cardio, Room(manager.getCardioTextures(),
+                                     manager.getCardioHitboxes()));
+  _rooms.emplace(Rooms::Pool,
+                 Room(manager.getPoolTexture(), manager.getPoolHitboxes()));
+  _rooms.emplace(Rooms::Climbing, Room(manager.getClimbingTexture(),
+                                       manager.getClimbingHitboxes()));
+  _rooms.emplace(Rooms::Sauna,
+                 Room(manager.getSaunaTexture(), manager.getSaunaHitboxes()));
+  _rooms.emplace(Rooms::Massage, Room(manager.getMassageTexture(),
+                                      manager.getMassageHitboxes()));
+  _rooms.emplace(Rooms::Parking, Room(manager.getParkingTexture(),
+                                      manager.getParkingHitboxes()));
+
+  // The NPCs are the ones of data/world.json, in the same rooms
+  using Kind = WorldEvent::Kind;
+  auto addSpot = [&](Rooms room, Kind kind, const std::string &target, float x,
+                     float y) {
+    _spots.push_back({room, kind, target, MakeButton(x, y)});
   };
+  addSpot(Rooms::Reception, Kind::Npc, "receptionist", 1650, 570);
+  addSpot(Rooms::Reception, Kind::Npc, "coach_shop", 1200, 120);
+  addSpot(Rooms::Parking, Kind::Npc, "partner", 1650, 570);
+  addSpot(Rooms::Muscu, Kind::Enemy, "sparring_partner", 600, 700);
+  addSpot(Rooms::Cardio, Kind::Enemy, "cardio_queen", 1300, 450);
+  addSpot(Rooms::Pool, Kind::Enemy, "pool_shark", 900, 650);
+  addSpot(Rooms::Muscu, Kind::Machine, "press", 680, 110);
+  addSpot(Rooms::Muscu, Kind::Machine, "bench", 200, 130);
+  addSpot(Rooms::Cardio, Kind::Machine, "treadmill", 500, 450);
+  addSpot(Rooms::LockerRoom, Kind::Shower, "", 50, 440);
 
-  _npcButton = makeBtn(
-      1650.0f, 570.0f,
-      "Welcome at the gym !\nYou're now sign up, go check up the store ?");
-  _partnerButton = makeBtn(
-      1650.0f, 570.0f, "Hi man, I'm Marco what's up!\n Have a great session.");
-  _shopButton = makeBtn(1200.0f, 120.0f, "");
-  _fightButton = makeBtn(600.0f, 700.0f, "");        // Iron Challenger (muscu)
-  _cardioFightButton = makeBtn(1300.0f, 450.0f, ""); // Cardio Queen
-  _poolFightButton = makeBtn(900.0f, 650.0f, "");    // Pool Shark
-  _showerButton = makeBtn(50.0f, 440.0f, "Shower taken ! (+30 Energy)");
+  _scale = RoomScale(_currentRoom);
+  _destRec = {VIRTUAL_WIDTH / 2.0f, VIRTUAL_HEIGHT / 2.0f, 0.0f, 0.0f};
+}
 
-  _pressButton = makeBtn(680.0f, 110.0f, "");
-  _benchButton = makeBtn(200.0f, 130.0f, "");
-  _treadmillButton = makeBtn(500.0f, 450.0f, "");
-
-  _reception = std::make_unique<Room>(manager.getReceptionTextures(),
-                                      manager.getReceptionHitboxes());
-  _lockerRoom = std::make_unique<Room>(manager.getLockerRoomTextures(),
-                                       manager.getLockerRoomHitboxes());
-  _muscu = std::make_unique<Room>(manager.getMuscuTextures(),
-                                  manager.getMuscuHitboxes());
-  _cardio = std::make_unique<Room>(manager.getCardioTextures(),
-                                   manager.getCardioHitboxes());
-  _pool = std::make_unique<Room>(manager.getPoolTexture(),
-                                 manager.getPoolHitboxes());
-  _climbing = std::make_unique<Room>(manager.getClimbingTexture(),
-                                     manager.getClimbingHitboxes());
-  _sauna = std::make_unique<Room>(manager.getSaunaTexture(),
-                                  manager.getSaunaHitboxes());
-  _massage = std::make_unique<Room>(manager.getMassageTexture(),
-                                    manager.getMassageHitboxes());
-  _parking = std::make_unique<Room>(manager.getParkingTexture(),
-                                    manager.getParkingHitboxes());
-
-  float initW = ((float)_currentGuy.width / 2.0f) * _scale;
-  float initH = (float)_currentGuy.height * _scale;
-  _destRec = {screenWidth / 2.0f, screenHeight / 2.0f, initW, initH};
+// An E prompt at (x, y), usable from a large zone around it
+InteractiveButton WorldController::MakeButton(float x, float y) const {
+  const Rectangle pos = {x, y, _bframeWidth * 0.2f, _bframeHeight * 0.2f};
+  const Rectangle zone = {pos.x - 250.0f, pos.y - 50.0f, pos.width + 350.0f,
+                          pos.height + 280.0f};
+  return InteractiveButton(pos, zone);
 }
 
 Rectangle WorldController::GetFeetHitbox(float x, float y) const {
   return {x + 5.0f, y + 172.0f, 70.0f, 20.0f};
 }
 
-void WorldController::Update(int screenWidth, int screenHeight,
-                             bool canInteract, Player &player,
-                             Inventory &inventory, QuestLog &questLog,
-                             MiniGames &miniGames,
-                             std::vector<WorldItem> &droppedItems,
-                             float &lowEnergyTimer,
-                             const MiniGames::CommandCallback &sendCmd) {
+const std::vector<Rectangle> &WorldController::Walls() const {
+  return _rooms.at(_currentRoom).getHitboxes();
+}
+
+void WorldController::EnterRoom(Rooms room) {
+  // Appear at the door between the two rooms, or else at any door of the
+  // new room (after a respawn)
+  Vector2 arrival = {VIRTUAL_WIDTH / 2.0f, VIRTUAL_HEIGHT / 2.0f};
+  bool found = false;
+  for (const Door &door : kDoors) {
+    if (door.to == room && (!found || door.room == _currentRoom)) {
+      arrival = door.arrival;
+      found = true;
+    }
+  }
+  _currentRoom = room;
+  _destRec.x = arrival.x;
+  _destRec.y = arrival.y;
+  _scale = RoomScale(room);
+  _currentGuy = _playerTextures.at("guy_front");
+  _frameFaces = true;
+  _inDoor = true; // never bounce back through a door on arrival
+  _items.clear(); // until the LOOK reply
+  _players.clear();
+}
+
+void WorldController::SetItems(const std::vector<std::string> &itemIds) {
+  _items.clear();
+  Vector2 pos = RoomLayout(_currentRoom).items;
+  for (const std::string &id : itemIds) {
+    const ItemMeta *meta = _manager->getItemMeta(id);
+    const Rectangle button = {pos.x + 15.0f, pos.y - 45.0f, _bframeWidth * 0.2f,
+                              _bframeHeight * 0.2f};
+    const Rectangle zone = {pos.x - 60.0f, pos.y - 60.0f, 180.0f, 180.0f};
+    _items.push_back({id, meta ? meta->texture : Texture2D{}, pos,
+                      InteractiveButton(button, zone)});
+    pos.x += 90.0f;
+  }
+}
+
+void WorldController::SetPlayers(const std::vector<std::string> &usernames) {
+  _players.clear();
+  for (const std::string &username : usernames) {
+    AddPlayer(username);
+  }
+}
+
+void WorldController::AddPlayer(const std::string &username) {
+  auto named = [&](const RemotePlayer &p) { return p.username == username; };
+  if (std::ranges::any_of(_players, named)) {
+    return;
+  }
+  // First free place in the row
+  Vector2 pos = RoomLayout(_currentRoom).players;
+  auto taken = [&](const RemotePlayer &p) { return p.pos.x == pos.x; };
+  while (std::ranges::any_of(_players, taken)) {
+    pos.x += 110.0f;
+  }
+  _players.push_back({username, pos});
+}
+
+void WorldController::RemovePlayer(const std::string &username) {
+  std::erase_if(_players,
+                [&](const RemotePlayer &p) { return p.username == username; });
+}
+
+WorldEvent WorldController::Update(bool canMove) {
   _framesCounter++;
-  Rectangle playerHitbox = GetFeetHitbox(_destRec.x, _destRec.y);
+  const Rectangle feet = GetFeetHitbox(_destRec.x, _destRec.y);
+  WorldEvent event{};
 
-  bool inReception = (_currentRoom == Rooms::Reception) && canInteract;
-  bool inParking = (_currentRoom == Rooms::Parking) && canInteract;
-  bool inLockerRoom = (_currentRoom == Rooms::LockerRoom) && canInteract;
-  bool inMuscu = (_currentRoom == Rooms::Muscu) && canInteract;
-  bool inCardio = (_currentRoom == Rooms::Cardio) && canInteract;
-  bool inPool = (_currentRoom == Rooms::Pool) && canInteract;
-
-  // Defeated in a fight: wake up in the reception (the server does the same)
-  if (miniGames.ConsumeRespawn()) {
-    Respawn();
-  }
-
-  _npcButton->Update(playerHitbox, inReception);
-  _shopButton->Update(playerHitbox, inReception);
-  _showerButton->Update(playerHitbox, inLockerRoom);
-  _fightButton->Update(playerHitbox, inMuscu);
-  _pressButton->Update(playerHitbox, inMuscu);
-  _benchButton->Update(playerHitbox, inMuscu);
-  _treadmillButton->Update(playerHitbox, inCardio);
-  _cardioFightButton->Update(playerHitbox, inCardio);
-  _poolFightButton->Update(playerHitbox, inPool);
-  _partnerButton->Update(playerHitbox, inParking);
-
-  static bool wasNpcTalking = false;
-  bool npcTalking = _npcButton->getIsTalking();
-  if (npcTalking && !wasNpcTalking) {
-    sendCmd("TALK reception");
-    if (questLog.AdvanceQuest("register_gym", 1)) {
-      player.addXp(25);
-      sendCmd("quest complete register_gym");
+  // E works on one thing at a time: the first one the player is near.
+  // Items come first: their zone is small, so the player is right on them.
+  bool busy = !canMove;
+  for (auto item = _items.begin(); item != _items.end(); ++item) {
+    const bool pressed = item->pickupButton.Update(feet, !busy);
+    busy = busy || item->pickupButton.IsNear();
+    if (pressed) {
+      event = {WorldEvent::Kind::Item, item->id};
+      _items.erase(item); // the next LOOK shows it again if TAKE fails
+      break;
     }
   }
-  wasNpcTalking = npcTalking;
-
-  static bool wasPartnerTalking = false;
-  bool partnerTalking = _partnerButton->getIsTalking();
-  if (partnerTalking && !wasPartnerTalking) {
-    sendCmd("TALK marco");
-    if (questLog.AdvanceQuest("talk_with_marco", 1)) {
-      player.addXp(10);
-      sendCmd("quest complete talk_with_marco");
-    }
-  }
-  wasPartnerTalking = partnerTalking;
-
-  for (size_t i = 0; i < droppedItems.size();) {
-    bool sameRoom = (droppedItems[i].room == _currentRoom) && canInteract;
-    droppedItems[i].pickupButton.Update(playerHitbox, sameRoom);
-
-    if (sameRoom && droppedItems[i].pickupButton.getIsTalking()) {
-      inventory.AddItem(Item(droppedItems[i].name, droppedItems[i].type,
-                             droppedItems[i].texture, droppedItems[i].value,
-                             1));
-      sendCmd("take " + droppedItems[i].name);
-      droppedItems.erase(droppedItems.begin() + i);
-    } else {
-      ++i;
+  for (Spot &spot : _spots) {
+    const bool pressed =
+        spot.button.Update(feet, !busy && spot.room == _currentRoom);
+    busy = busy || spot.button.IsNear();
+    if (pressed) {
+      event = {spot.kind, spot.target};
     }
   }
 
-  // Douche
-  bool isShowering = _showerButton->getIsTalking();
-  if (isShowering && !_wasShowering) {
-    player.restoreEnergy(30);
-    if (questLog.AdvanceQuest("take_shower", 1)) {
-      player.addXp(40);
-      sendCmd("quest complete take_shower");
-    }
-  }
-  _wasShowering = isShowering;
-
-  auto checkMachine = [&](InteractiveButton &btn, ExerciseType type,
-                          const std::string &questId) {
-    if (!btn.getIsTalking())
-      return;
-    btn.setIsTalking(false);
-    if (miniGames.IsAnyActive())
-      return;
-    if (!player.hasEnergy(MiniGames::EXERCISE_ENERGY_COST)) {
-      lowEnergyTimer = 2.5f;
-      return;
-    }
-    miniGames.TryStartExercise(type, questId, player);
-  };
-  checkMachine(*_pressButton, ExerciseType::SQUATS, "use_press");
-  checkMachine(*_benchButton, ExerciseType::BENCH, "use_bench");
-  checkMachine(*_treadmillButton, ExerciseType::SPRINT, "use_treadmill");
-
-  // Inscription accueil
-  if (_npcButton->getIsTalking()) {
-    if (questLog.AdvanceQuest("register_gym", 1)) {
-      player.addXp(25);
-      sendCmd("quest complete register_gym");
-    }
-  }
-  if (_partnerButton->getIsTalking()) {
-    if (questLog.AdvanceQuest("talk_with_marco", 1)) {
-      player.addXp(10);
-      sendCmd("quest complete talk_with_marco");
-    }
-  }
-
-  // Ouverture Shop / Combat
-  if (_shopButton->getIsTalking()) {
-    _shopButton->setIsTalking(false);
-    miniGames.OpenShop();
-  }
-  // Each fight button starts a fight against its room's enemy (world.json)
-  auto checkFight = [&](InteractiveButton &btn, const std::string &enemyId) {
-    if (!btn.getIsTalking())
-      return;
-    btn.setIsTalking(false);
-    if (miniGames.IsAnyActive())
-      return;
-    const EnemyMeta *enemy =
-        _manager ? _manager->getEnemyMeta(enemyId) : nullptr;
-    if (enemy == nullptr)
-      return;
-    if (!player.hasEnergy(1)) {
-      lowEnergyTimer = 2.5f;
-      return;
-    }
-    miniGames.TryStartFight(player, *enemy);
-  };
-  checkFight(*_fightButton, "sparring_partner");
-  checkFight(*_cardioFightButton, "cardio_queen");
-  checkFight(*_poolFightButton, "pool_shark");
-
-  // Déplacements & Collisions
-  if (canInteract && !IsTalking()) {
-    if (IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_DOWN) ||
-        IsKeyDown(KEY_UP)) {
-      if (_framesCounter % 5 == 0)
-        _currentFrame++;
-    }
-
-    std::vector<Rectangle> hitboxes;
-    switch (_currentRoom) {
-    case Rooms::Reception:
-      hitboxes = _reception->getHitboxes();
-      break;
-    case Rooms::LockerRoom:
-      hitboxes = _lockerRoom->getHitboxes();
-      break;
-    case Rooms::Muscu:
-      hitboxes = _muscu->getHitboxes();
-      break;
-    case Rooms::Cardio:
-      hitboxes = _cardio->getHitboxes();
-      break;
-    case Rooms::Pool:
-      hitboxes = _pool->getHitboxes();
-      break;
-    case Rooms::Climbing:
-      hitboxes = _climbing->getHitboxes();
-      break;
-    case Rooms::Sauna:
-      hitboxes = _sauna->getHitboxes();
-      break;
-    case Rooms::Massage:
-      hitboxes = _massage->getHitboxes();
-      break;
-    case Rooms::Parking:
-      hitboxes = _parking->getHitboxes();
-      break;
-    }
-
-    auto checkWall = [&](float nx, float ny) {
-      Rectangle future = GetFeetHitbox(nx, ny);
-      for (const Rectangle &wall : hitboxes) {
-        if (CheckCollisionRecs(future, wall))
-          return true;
+  if (canMove) {
+    Walk(Walls());
+    // Walking into a door asks the server to move: the room changes when
+    // it answers (EnterRoom)
+    const Door *door = nullptr;
+    for (const Door &d : kDoors) {
+      if (d.room == _currentRoom &&
+          CheckCollisionPointRec({_destRec.x, _destRec.y}, d.zone)) {
+        door = &d;
       }
-      return false;
-    };
-
-    if (IsKeyDown(KEY_RIGHT)) {
-      if (!checkWall(_destRec.x + _speed, _destRec.y) &&
-          _destRec.x < screenWidth - 50)
-        _destRec.x += _speed;
-      _currentGuy =
-          (_currentFrame % 3 == 1)
-              ? _playerTextures.at("guy_right1")
-              : ((_currentFrame % 3 == 2) ? _playerTextures.at("guy_right2")
-                                          : _playerTextures.at("guy_right3"));
-      _frameFaces = false;
     }
-    if (IsKeyDown(KEY_LEFT)) {
-      if (!checkWall(_destRec.x - _speed, _destRec.y) && _destRec.x > 3)
-        _destRec.x -= _speed;
-      _currentGuy =
-          (_currentFrame % 3 == 1)
-              ? _playerTextures.at("guy_left1")
-              : ((_currentFrame % 3 == 2) ? _playerTextures.at("guy_left2")
-                                          : _playerTextures.at("guy_left3"));
-      _frameFaces = false;
+    if (door == nullptr) {
+      _inDoor = false;
+    } else if (!_inDoor && event.kind == WorldEvent::Kind::None) {
+      event = {WorldEvent::Kind::Door, door->direction};
+      _inDoor = true;
     }
-    if (IsKeyDown(KEY_DOWN)) {
-      if (!checkWall(_destRec.x, _destRec.y + _speed) &&
-          _destRec.y < screenHeight - 170)
-        _destRec.y += _speed;
-      _currentGuy = _playerTextures.at("guy_front");
-      _frameFaces = true;
-    }
-    if (IsKeyDown(KEY_UP)) {
-      if (!checkWall(_destRec.x, _destRec.y - _speed) && _destRec.y > 10)
-        _destRec.y -= _speed;
-      _currentGuy = _playerTextures.at("guy_back");
-      _frameFaces = true;
-    }
-  }
-
-  HandleRoomTransitions();
-
-  if (_currentRoom != _previousRoom) {
-    sendCmd("MOVE " + roomToProtocolName(_currentRoom));
-    sendCmd("LOOK");
-    sendCmd("WHO");
-    _previousRoom = _currentRoom;
   }
 
   if (_framesCounter >= (60 / _framesSpeed)) {
     _framesCounter = 0;
-    int maxFrames = _frameFaces ? 2 : 3;
+    const int maxFrames = _frameFaces ? 2 : 3;
     if (_currentFrame >= maxFrames)
       _currentFrame = 0;
   }
-
-  int maxFrames = _frameFaces ? 2 : 1;
-  _frameRec.width = (float)_currentGuy.width / maxFrames;
+  const int frames = _frameFaces ? 2 : 1;
+  _frameRec.width = (float)_currentGuy.width / frames;
   _frameRec.height = (float)_currentGuy.height;
   _frameRec.x = _frameFaces ? ((float)_currentFrame * _frameRec.width) : 0.0f;
   _destRec.width = _frameRec.width * _scale;
   _destRec.height = _frameRec.height * _scale;
+  return event;
 }
 
-// The server moves a defeated player itself, so _previousRoom is set too:
-// no MOVE is sent for this jump (reception is not an exit of every room).
-void WorldController::Respawn() {
-  _currentRoom = Rooms::Reception;
-  _previousRoom = Rooms::Reception;
-  _destRec.x = 900.0f;
-  _destRec.y = 600.0f;
-  _scale = 0.6f;
-  _currentGuy = _playerTextures.at("guy_front");
-  _frameFaces = true;
-}
+// Arrow keys: move unless the feet would touch a wall
+void WorldController::Walk(const std::vector<Rectangle> &walls) {
+  if (IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_DOWN) ||
+      IsKeyDown(KEY_UP)) {
+    if (_framesCounter % 5 == 0)
+      _currentFrame++;
+  }
+  auto blocked = [&](float x, float y) {
+    const Rectangle future = GetFeetHitbox(x, y);
+    return std::ranges::any_of(walls, [&](const Rectangle &wall) {
+      return CheckCollisionRecs(future, wall);
+    });
+  };
+  auto frame = [&](const char *a, const char *b, const char *c) {
+    return _playerTextures.at(_currentFrame % 3 == 1   ? a
+                              : _currentFrame % 3 == 2 ? b
+                                                       : c);
+  };
 
-void WorldController::HandleRoomTransitions() {
-  switch (_currentRoom) {
-  case Rooms::Reception:
-    if (_destRec.y < 160 && _destRec.x > 150 && _destRec.x < 270) {
-      _currentRoom = Rooms::LockerRoom;
-      _destRec.x = 1650;
-      _destRec.y = 270;
-    }
-    if (_destRec.y < 160 && _destRec.x > 1650 && _destRec.x < 1850) {
-      _currentRoom = Rooms::Muscu;
-      _destRec.x = 100;
-      _destRec.y = 170;
-    }
-    if (_destRec.y > 900 && _destRec.x > 800 && _destRec.x < 1000) {
-      _currentRoom = Rooms::Parking;
-      _destRec.x = 920;
-      _destRec.y = 300;
-    }
-    _scale = 0.6f;
-    break;
-  case Rooms::LockerRoom:
-    if (_destRec.y < 160 && _destRec.x > 150 && _destRec.x < 270) {
-      _currentRoom = Rooms::Pool;
-      _destRec.x = 1650;
-      _destRec.y = 270;
-    }
-    if (_destRec.y < 160 && _destRec.x > 1650 && _destRec.x < 1850) {
-      _currentRoom = Rooms::Reception;
-      _destRec.x = 200; // x = 220 put the feet inside the desk hitbox
-      _destRec.y = 250;
-    }
-    _scale = 0.6f;
-    break;
-  case Rooms::Pool:
-    if (_destRec.y < 160 && _destRec.x > 150 && _destRec.x < 270) {
-      _currentRoom = Rooms::Climbing;
-      _destRec.x = 1650;
-      _destRec.y = 270;
-    }
-    if (_destRec.y < 160 && _destRec.x > 1650 && _destRec.x < 1850) {
-      _currentRoom = Rooms::LockerRoom;
-      _destRec.x = 220;
-      _destRec.y = 250;
-    }
-    _scale = 0.6f;
-    break;
-  case Rooms::Climbing:
-    if (_destRec.y < 160 && _destRec.x > 150 && _destRec.x < 270) {
-      _currentRoom = Rooms::Sauna;
-      _destRec.x = 1650;
-      _destRec.y = 270;
-    }
-    if (_destRec.y < 160 && _destRec.x > 1650 && _destRec.x < 1850) {
-      _currentRoom = Rooms::Pool;
-      _destRec.x = 250;
-      _destRec.y = 180;
-    }
-    _scale = 0.8f;
-    break;
-  case Rooms::Sauna:
-    if (_destRec.y < 160 && _destRec.x > 150 && _destRec.x < 270) {
-      _currentRoom = Rooms::Massage;
-      _destRec.x = 1650;
-      _destRec.y = 270;
-    }
-    if (_destRec.y < 160 && _destRec.x > 1550 && _destRec.x < 1750) {
-      _currentRoom = Rooms::Climbing;
-      _destRec.x = 180;
-      _destRec.y = 230;
-    }
-    _scale = 0.8f;
-    break;
-  case Rooms::Massage:
-    if (_destRec.y < 160 && _destRec.x > 150 && _destRec.x < 270) {
-      _currentRoom = Rooms::Cardio;
-      _destRec.x = 1650;
-      _destRec.y = 240; // y = 270 put the feet on the wall at y = 446
-      
-    }
-    if (_destRec.y < 160 && _destRec.x > 1550 && _destRec.x < 1750) {
-      _currentRoom = Rooms::Sauna;
-      _destRec.x = 180;
-      _destRec.y = 230;
-    }
-    _scale = 0.8f;
-    break;
-  case Rooms::Cardio:
-    if (_destRec.y < 160 && _destRec.x > 0 && _destRec.x < 70) {
-      _currentRoom = Rooms::Muscu;
-      _destRec.x = 1710;
-      _destRec.y = 180;
-    }
-    if (_destRec.y < 160 && _destRec.x > 1650 && _destRec.x < 1850) {
-      _currentRoom = Rooms::Massage;
-      _destRec.x = 180;
-      _destRec.y = 250;
-    }
-    _scale = 0.6f;
-    break;
-  case Rooms::Muscu:
-    if (_destRec.y < 160 && _destRec.x > 0 && _destRec.x < 70) {
-      _currentRoom = Rooms::Reception;
-      _destRec.x = 1650;
-      _destRec.y = 270;
-    }
-    if (_destRec.y < 160 && _destRec.x > 1650 && _destRec.x < 1850) {
-      _currentRoom = Rooms::Cardio;
-      _destRec.x = 80;
-      _destRec.y = 200;
-    }
-    _scale = 0.6f;
-    break;
-  case Rooms::Parking:
-    if (_destRec.y < 260 && _destRec.x > 850 && _destRec.x < 1000) {
-      _currentRoom = Rooms::Reception;
-      _destRec.x = 900;
-      _destRec.y = 850;
-    }
-    _scale = 0.7f;
-    break;
+  if (IsKeyDown(KEY_RIGHT)) {
+    if (!blocked(_destRec.x + _speed, _destRec.y) &&
+        _destRec.x < VIRTUAL_WIDTH - 50)
+      _destRec.x += _speed;
+    _currentGuy = frame("guy_right1", "guy_right2", "guy_right3");
+    _frameFaces = false;
+  }
+  if (IsKeyDown(KEY_LEFT)) {
+    if (!blocked(_destRec.x - _speed, _destRec.y) && _destRec.x > 3)
+      _destRec.x -= _speed;
+    _currentGuy = frame("guy_left1", "guy_left2", "guy_left3");
+    _frameFaces = false;
+  }
+  if (IsKeyDown(KEY_DOWN)) {
+    if (!blocked(_destRec.x, _destRec.y + _speed) &&
+        _destRec.y < VIRTUAL_HEIGHT - 170)
+      _destRec.y += _speed;
+    _currentGuy = _playerTextures.at("guy_front");
+    _frameFaces = true;
+  }
+  if (IsKeyDown(KEY_UP)) {
+    if (!blocked(_destRec.x, _destRec.y - _speed) && _destRec.y > 10)
+      _destRec.y -= _speed;
+    _currentGuy = _playerTextures.at("guy_back");
+    _frameFaces = true;
   }
 }
 
-void WorldController::DrawRoom(int screenWidth, int screenHeight) const {
-  (void)screenHeight;
-  (void)screenWidth;
-  switch (_currentRoom) {
-  case Rooms::Reception:
-    _reception->draw();
-    _npcButton->Draw(_buttonsTex, _bframeWidth, _bframeHeight, _cropOffset);
-    _shopButton->Draw(_buttonsTex, _bframeWidth, _bframeHeight, _cropOffset);
-    break;
-  case Rooms::LockerRoom:
-    _lockerRoom->draw();
-    _showerButton->Draw(_buttonsTex, _bframeWidth, _bframeHeight, _cropOffset);
-    break;
-  case Rooms::Muscu:
-    _muscu->draw();
-    _fightButton->Draw(_buttonsTex, _bframeWidth, _bframeHeight, _cropOffset);
-    _pressButton->Draw(_buttonsTex, _bframeWidth, _bframeHeight, _cropOffset);
-    _benchButton->Draw(_buttonsTex, _bframeWidth, _bframeHeight, _cropOffset);
-    break;
-  case Rooms::Cardio:
-    _cardio->draw();
-    _treadmillButton->Draw(_buttonsTex, _bframeWidth, _bframeHeight,
+void WorldController::Draw(bool showHitboxes, bool hidePlayer) const {
+  _rooms.at(_currentRoom).draw();
+  if (showHitboxes) {
+    for (const Rectangle &wall : Walls()) {
+      DrawRectangleRec(wall, Fade(RED, 0.35f));
+      DrawRectangleLinesEx(wall, 2.0f, RED);
+    }
+  }
+  for (const Spot &spot : _spots) {
+    if (spot.room == _currentRoom) {
+      spot.button.Draw(_buttonsTex, _bframeWidth, _bframeHeight, _cropOffset);
+    }
+  }
+  for (const WorldItem &item : _items) {
+    DrawTextureEx(item.texture, item.pos, 0.0f, 0.25f, WHITE);
+    item.pickupButton.Draw(_buttonsTex, _bframeWidth, _bframeHeight,
                            _cropOffset);
-    _cardioFightButton->Draw(_buttonsTex, _bframeWidth, _bframeHeight,
-                             _cropOffset);
-    break;
-  case Rooms::Climbing:
-    _climbing->draw();
-    break;
-  case Rooms::Pool:
-    _pool->draw();
-    _poolFightButton->Draw(_buttonsTex, _bframeWidth, _bframeHeight,
-                           _cropOffset);
-    break;
-  case Rooms::Sauna:
-    _sauna->draw();
-    break;
-  case Rooms::Massage:
-    _massage->draw();
-    break;
-  case Rooms::Parking:
-    _parking->draw();
-    _partnerButton->Draw(_buttonsTex, _bframeWidth, _bframeHeight, _cropOffset);
-    break;
   }
-  Room *activeRoom = nullptr;
-  switch (_currentRoom) {
-  case Rooms::Reception:
-    activeRoom = _reception.get();
-    break;
-  case Rooms::LockerRoom:
-    activeRoom = _lockerRoom.get();
-    break;
-  case Rooms::Muscu:
-    activeRoom = _muscu.get();
-    break;
-  case Rooms::Cardio:
-    activeRoom = _cardio.get();
-    break;
-  case Rooms::Pool:
-    activeRoom = _pool.get();
-    break;
-  case Rooms::Climbing:
-    activeRoom = _climbing.get();
-    break;
-  case Rooms::Sauna:
-    activeRoom = _sauna.get();
-    break;
-  case Rooms::Massage:
-    activeRoom = _massage.get();
-    break;
-  case Rooms::Parking:
-    activeRoom = _parking.get();
-    break;
-  }
-  if (activeRoom) {
-    for (Rectangle hb : activeRoom->getHitboxes()) {
-      DrawRectangleRec(hb, Fade(RED, 0.35f));
-      DrawRectangleLinesEx(hb, 2.0f, RED);
-    }
-  }
-}
 
-void WorldController::DrawPlayerAndDialogs(int screenWidth, int screenHeight,
-                                           bool hidePlayer,
-                                           bool drawDialogs) const {
+  // The other players, tinted blue, with their name
+  const Texture2D tex = _playerTextures.at("guy_front");
+  for (const RemotePlayer &p : _players) {
+    const Rectangle src = {0.0f, 0.0f, tex.width / 2.0f, (float)tex.height};
+    const Rectangle dest = {p.pos.x, p.pos.y, src.width * _scale,
+                            src.height * _scale};
+    DrawTexturePro(tex, src, dest, {0.0f, 0.0f}, 0.0f, SKYBLUE);
+    const int nameW = UiFont::Measure(p.username.c_str(), 18);
+    const int nameX = (int)(p.pos.x + dest.width / 2) - nameW / 2;
+    DrawRectangle(nameX - 6, (int)p.pos.y - 26, nameW + 12, 22,
+                  Fade(BLACK, 0.7f));
+    UiFont::Draw(p.username.c_str(), nameX, (int)p.pos.y - 23, 18, WHITE);
+  }
+
   if (!hidePlayer) {
     DrawTexturePro(_currentGuy, _frameRec, _destRec, {0.0f, 0.0f}, 0.0f, WHITE);
-  }
-  if (drawDialogs) {
-    _npcButton->DrawDialog(screenWidth, screenHeight);
-    _partnerButton->DrawDialog(screenWidth, screenHeight);
-    _showerButton->DrawDialog(screenWidth, screenHeight);
   }
 }

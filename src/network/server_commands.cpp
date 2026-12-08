@@ -27,6 +27,122 @@ const json &world_data() {
   return data;
 }
 
+// obj[key] if it is a string, "" otherwise
+std::string text_at(const json &obj, const char *key) {
+  return obj.is_object() && obj.contains(key) && obj[key].is_string()
+             ? obj[key].get<std::string>()
+             : "";
+}
+
+bool is_string_list(const json &value) {
+  return value.is_array() && std::ranges::all_of(value, [](const json &entry) {
+           return entry.is_string();
+         });
+}
+
+// Every problem in the world data, as readable messages: wrong types the
+// commands rely on, and references to things that do not exist.
+std::vector<std::string> world_errors(const json &world) {
+  std::vector<std::string> errors{};
+  for (const char *key : {"rooms", "items", "npcs"}) {
+    if (!world.contains(key) || !world[key].is_object()) {
+      errors.push_back(std::format("\"{}\" must be an object", key));
+    }
+  }
+  if (!world.contains("quests") || !world["quests"].is_array()) {
+    errors.push_back("\"quests\" must be an array");
+  }
+  if (!errors.empty()) {
+    return errors; // the checks below need these four
+  }
+  const json &rooms{world["rooms"]};
+  const json &items{world["items"]};
+  const json &npcs{world["npcs"]};
+
+  if (!rooms.contains("reception")) {
+    errors.push_back("room reception is missing: players start there");
+  }
+  for (const auto &[id, item] : items.items()) {
+    if (text_at(item, "name").empty()) {
+      errors.push_back(std::format("item {}: needs a \"name\"", id));
+    }
+  }
+  for (const auto &[id, npc] : npcs.items()) {
+    if (text_at(npc, "name").empty() ||
+        !is_string_list(npc.value("dialogue", json::array()))) {
+      errors.push_back(
+          std::format("npc {}: needs a \"name\" and a list of lines", id));
+    }
+    // `=`, not braces: `json x{value}` would wrap the value in an array
+    const json stats =
+        npc.is_object() ? npc.value("stats", json::object()) : json::object();
+    if (text_at(npc, "role") == "enemy" &&
+        !(stats.value("hp", json{}).is_number_integer() &&
+          stats["hp"].get<int>() > 0 &&
+          stats.value("damage", json{}).is_number_integer())) {
+      errors.push_back(std::format(
+          "npc {}: an enemy needs integer stats.hp (> 0) and stats.damage",
+          id));
+    }
+  }
+
+  std::unordered_map<std::string, std::string> item_room{};
+  for (const auto &[id, room] : rooms.items()) {
+    if (!room.is_object() || text_at(room, "name").empty() ||
+        !room.value("exits", json::object()).is_object() ||
+        !is_string_list(room.value("npcs", json::array())) ||
+        !is_string_list(room.value("items", json::array()))) {
+      errors.push_back(std::format(
+          "room {}: needs a \"name\", an \"exits\" object and lists of "
+          "npcs and items",
+          id));
+      continue;
+    }
+    for (const auto &[direction, target] :
+         room.value("exits", json::object()).items()) {
+      if (!target.is_string() || !rooms.contains(target.get<std::string>())) {
+        errors.push_back(
+            std::format("room {}: exit {} leads to unknown room {}", id,
+                        direction, target.dump()));
+      }
+    }
+    for (const std::string npc : room.value("npcs", json::array())) {
+      if (!npcs.contains(npc)) {
+        errors.push_back(std::format("room {}: unknown npc {}", id, npc));
+      }
+    }
+    for (const std::string item : room.value("items", json::array())) {
+      if (!items.contains(item)) {
+        errors.push_back(std::format("room {}: unknown item {}", id, item));
+      } else if (!item_room.emplace(item, id).second) {
+        errors.push_back(
+            std::format("item {} is in rooms {} and {}: items are unique", item,
+                        item_room[item], id));
+      }
+    }
+  }
+
+  for (const json &quest : world["quests"]) {
+    const std::string id{text_at(quest, "id")};
+    const std::string type{text_at(quest, "type")};
+    const std::string target{text_at(quest, "target")};
+    if (id.empty() || !npcs.contains(text_at(quest, "giver"))) {
+      errors.push_back(
+          std::format("quest {}: needs an id and a known giver", quest.dump()));
+    } else if (type == "TAKE"     ? !items.contains(target)
+               : type == "TALK"   ? !npcs.contains(target)
+               : type == "ATTACK" ? text_at(npcs.value(target, json::object()),
+                                            "role") != "enemy"
+                                  : true) {
+      errors.push_back(std::format(
+          "quest {}: type must be TALK (an npc), TAKE (an item) or ATTACK "
+          "(an enemy), and its target must exist",
+          id));
+    }
+  }
+  return errors;
+}
+
 // Find an NPC present in `room_id` by its id or display name
 // (case-insensitive). Returns nullptr if it is not there; sets `id_out`.
 const json *find_npc_in_room(const json &world, const std::string &room_id,
@@ -153,7 +269,7 @@ void Server::connect(Client &client, Command &command) {
     send_msg(client, already_connected, LogLevel::Warning);
     return;
   }
-  if (command.payload == "") {
+  if (command.payload.empty()) {
     send_msg(client, empty_payload, LogLevel::Warning);
     return;
   };
@@ -178,11 +294,11 @@ void Server::connect(Client &client, Command &command) {
   client.player.username = command.payload;
   send_msg(client, connected);
   client.state = ConState::Authenticated;
-  broadcast(
-      std::format("EVT ROOM PRESENCE ENTER {}\n", client.player.username),
-      [&](const Client &other) {
-        return other.fd != client.fd && other.player.room == client.player.room;
-      });
+  broadcast(std::format("EVT ROOM PRESENCE ENTER {}\n", client.player.username),
+            [&](const Client &other) {
+              return other.fd != client.fd &&
+                     other.player.room == client.player.room;
+            });
   broadcast(std::format("EVT STATS players={}\n", count_players()),
             [](const Client &) { return true; });
 }
@@ -213,7 +329,6 @@ void Server::move(Client &client, Command &command) {
   static constexpr std::string_view already_in_room{
       "ERR 302 ALREADY_IN_ROOM\n"};
   static constexpr std::string_view no_exit{"ERR 301 NO_EXIT\n"};
-  static constexpr std::string_view load_failed{"ERR 902 DATA_LOAD_FAILED\n"};
 
   if (target.empty()) {
     send_unknown_command(client);
@@ -225,10 +340,6 @@ void Server::move(Client &client, Command &command) {
   }
 
   const json &world{world_data()};
-  if (world.is_discarded()) {
-    send_msg(client, load_failed, LogLevel::Error);
-    return;
-  }
 
   // The target must be an exit of the current room.
   std::string destination{};
@@ -262,12 +373,7 @@ void Server::talk(Client &client, Command &command) {
     return;
   }
 
-  static constexpr std::string_view load_failed{"ERR 902 DATA_LOAD_FAILED\n"};
   const json &world{world_data()};
-  if (world.is_discarded()) {
-    send_msg(client, load_failed, LogLevel::Error);
-    return;
-  }
 
   std::string npc_id{};
   const json *npc{find_npc_in_room(world, client.player.room, target, npc_id)};
@@ -303,16 +409,30 @@ void Server::inventory(Client &client, Command &command) {
   send_msg(client, res);
 }
 
-void Server::load_room_items() {
+// Called once at startup. A broken world stops the server here (subject
+// V.1), so the commands can rely on every reference being valid.
+void Server::load_world() {
   const json &world{world_data()};
-  if (world.is_discarded() || !world.contains("rooms")) {
-    logger.log(LogLevel::Error, "Failed to load room items from world.json");
-    return;
+  if (world.is_discarded()) {
+    throw std::runtime_error{"data/world.json is missing or not valid JSON"};
+  }
+  const std::vector<std::string> errors{world_errors(world)};
+  for (const std::string &error : errors) {
+    logger.event(LogLevel::Critical, "world_invalid", {{"error", error}});
+  }
+  if (!errors.empty()) {
+    throw std::runtime_error{std::format(
+        "data/world.json has {} error(s), listed above", errors.size())};
   }
   for (const auto &[room_id, room] : world["rooms"].items()) {
     room_items[room_id] =
         room.value("items", json::array()).get<std::vector<std::string>>();
   }
+  logger.event(LogLevel::Info, "world_loaded",
+               {{"rooms", world["rooms"].size()},
+                {"items", world["items"].size()},
+                {"npcs", world["npcs"].size()},
+                {"quests", world["quests"].size()}});
 }
 
 void Server::take(Client &client, Command &command) {
@@ -355,16 +475,11 @@ void Server::drop(Client &client, Command &command) {
 }
 
 void Server::look(Client &client, Command &command) {
-  static constexpr std::string_view load_failed{"ERR 902 DATA_LOAD_FAILED\n"};
   if (!command.payload.empty()) {
     send_unknown_command(client);
     return;
   }
   const json &world{world_data()};
-  if (world.is_discarded()) {
-    send_msg(client, load_failed, LogLevel::Error);
-    return;
-  }
 
   const std::string &room_id{client.player.room};
   // Not `json room{...}`: brace-init would wrap the value in a JSON array
@@ -412,6 +527,9 @@ void Server::status(Client &client, Command &command) {
   } else {
     res["status"] = player.getEnergy() > 0 ? "healthy" : "ko";
   }
+  res["level"] = player.getLevel();
+  res["xp"] = player.getXp();
+  res["xp_next"] = player.getXpForNextLevel();
   send_msg(client, std::format("OK {}\n", res.dump()));
 }
 
@@ -424,7 +542,6 @@ void Server::status(Client &client, Command &command) {
 void Server::attack(Client &client, Command &command) {
   static constexpr std::string_view npc_not_found{"ERR 404 NPC_NOT_FOUND\n"};
   static constexpr std::string_view not_hostile{"ERR 405 NPC_NOT_HOSTILE\n"};
-  static constexpr std::string_view load_failed{"ERR 902 DATA_LOAD_FAILED\n"};
   static constexpr int base_damage{35}; // same as the GUI fight mini-game
 
   if (command.payload.empty()) {
@@ -432,10 +549,6 @@ void Server::attack(Client &client, Command &command) {
     return;
   }
   const json &world{world_data()};
-  if (world.is_discarded()) {
-    send_msg(client, load_failed, LogLevel::Error);
-    return;
-  }
   std::string npc_id{};
   const json *npc{
       find_npc_in_room(world, client.player.room, command.payload, npc_id)};
@@ -477,12 +590,10 @@ void Server::attack(Client &client, Command &command) {
 // Data of the NPC the player is fighting, or nullptr if not in a fight
 // (leaving the room ends a fight, so the NPC is always in the player's room).
 const json *Server::current_enemy(const Client &client) {
-  const json &world{world_data()};
-  if (client.fight.npc_id.empty() || world.is_discarded() ||
-      !world.contains("npcs") || !world["npcs"].contains(client.fight.npc_id)) {
+  if (client.fight.npc_id.empty()) {
     return nullptr;
   }
-  return &world["npcs"][client.fight.npc_id];
+  return &world_data()["npcs"][client.fight.npc_id];
 }
 
 void Server::defend(Client &client, Command &command) {
@@ -558,8 +669,7 @@ void Server::finish_combat_round(Client &client, int damage, int taken,
   broadcast(std::format("EVT ROOM COMBAT {} {} {} damage={} target_hp={}\n",
                         player.username, npc_id, status, damage, npc_hp),
             [&](const Client &other) {
-              return other.fd != client.fd &&
-                     other.player.room == player.room;
+              return other.fd != client.fd && other.player.room == player.room;
             });
   send_msg(client, std::format("OK {}\n", res.dump()));
   if (status == "defeat" && player.room != respawn_room) {
@@ -574,31 +684,25 @@ void Server::change_room(Client &client, std::string destination) {
   client.player.room = std::move(destination);
   log_world("player_moved", client, {{"from", previous}});
   client.fight = {};
-  broadcast(
-      std::format("EVT ROOM PRESENCE LEAVE {}\n", client.player.username),
-      [&](const Client &other) {
-        return other.fd != client.fd && other.player.room == previous;
-      });
-  broadcast(
-      std::format("EVT ROOM PRESENCE ENTER {}\n", client.player.username),
-      [&](const Client &other) {
-        return other.fd != client.fd && other.player.room == client.player.room;
-      });
+  broadcast(std::format("EVT ROOM PRESENCE LEAVE {}\n", client.player.username),
+            [&](const Client &other) {
+              return other.fd != client.fd && other.player.room == previous;
+            });
+  broadcast(std::format("EVT ROOM PRESENCE ENTER {}\n", client.player.username),
+            [&](const Client &other) {
+              return other.fd != client.fd &&
+                     other.player.room == client.player.room;
+            });
 }
 
 void Server::quest(Client &client, Command &command) {
   static constexpr std::string_view npc_not_found{"ERR 404 NPC_NOT_FOUND\n"};
   static constexpr std::string_view no_quest{"ERR 406 NO_QUEST_AVAILABLE\n"};
-  static constexpr std::string_view load_failed{"ERR 902 DATA_LOAD_FAILED\n"};
   if (command.payload.empty()) {
     send_unknown_command(client);
     return;
   }
   const json &world{world_data()};
-  if (world.is_discarded()) {
-    send_msg(client, load_failed, LogLevel::Error);
-    return;
-  }
   std::string npc_id{};
   if (find_npc_in_room(world, client.player.room, command.payload, npc_id) ==
       nullptr) {
@@ -683,9 +787,9 @@ void Server::advance_quests(Client &client, std::string_view type,
     if (quest.progress >= quest.goal) {
       quest.completed = true;
       client.player.addXp(data->value("reward_xp", 0));
-      log_world("quest_completed", client,
-                {{"quest", quest.id},
-                 {"reward_xp", data->value("reward_xp", 0)}});
+      log_world(
+          "quest_completed", client,
+          {{"quest", quest.id}, {"reward_xp", data->value("reward_xp", 0)}});
     }
   }
 }

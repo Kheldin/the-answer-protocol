@@ -1,158 +1,156 @@
 #include "gui/quest_log.hpp"
 #include "gui/ui_font.hpp"
+#include <cctype>
 
-QuestLog::QuestLog() {
-    AddQuest(Quest("register_gym", "0. Gym Registration", "Talk to the receptionist at the front desk\nto register at the gym.", 1, QuestStatus::IN_PROGRESS));
-    AddQuest(Quest("protein_up", "1. Fuel the Machine", "Buy Whey Protein or Creatine\nfrom the reception shop.", 1, QuestStatus::AVAILABLE));
-    AddQuest(Quest("use_bench", "2. Chest Pump", "Use the bench press machine\nin the Muscu room.", 1, QuestStatus::AVAILABLE));
-    AddQuest(Quest("use_press", "3. Leg Day", "Use the leg press machine\nin the Muscu room.", 1, QuestStatus::AVAILABLE));
-    AddQuest(Quest("use_treadmill", "4. Endurance Run", "Use the treadmill\nin the Cardio room.", 1, QuestStatus::AVAILABLE));
-    AddQuest(Quest("take_shower", "5. Post-Workout Shower", "Take a shower in the Locker Room\nto recover energy.", 1, QuestStatus::AVAILABLE));
-    AddQuest(Quest("heavy_weight", "6. Iron Challenger", "Defeat the sparring partner\nin the Muscu room.", 1, QuestStatus::AVAILABLE));
+namespace {
 
-    _trackedIndex = 0;
-    _selectedIndex = 0;
+// "register_gym" -> "Register gym"
+std::string Title(std::string id) {
+  for (char &c : id) {
+    if (c == '_')
+      c = ' ';
+  }
+  if (!id.empty())
+    id[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(id[0])));
+  return id;
 }
 
-void QuestLog::Toggle() {
-    _isOpen = !_isOpen;
+} // namespace
+
+QuestLog::Quest *QuestLog::Find(const std::string &id) {
+  for (Quest &quest : _quests) {
+    if (quest.id == id)
+      return &quest;
+  }
+  return nullptr;
 }
 
-bool QuestLog::IsOpen() const {
-    return _isOpen;
+void QuestLog::OnQuest(const JsonValue &quest) {
+  const std::string id = quest["quest_id"].asString();
+  Quest *known = Find(id);
+  if (known == nullptr) {
+    _quests.push_back({id, "", "", false, ""});
+    known = &_quests.back();
+  }
+  known->description = quest["description"].asString();
+  known->reward = quest["reward"].asString();
 }
 
-void QuestLog::SetOpen(bool open) {
-    _isOpen = open;
-}
-
-void QuestLog::AddQuest(const Quest& quest) {
-    _quests.push_back(quest);
-}
-
-bool QuestLog::AdvanceQuest(const std::string& id, int amount) {
-    for (size_t i = 0; i < _quests.size(); ++i) {
-        if (_quests[i].getId() == id && _quests[i].getStatus() == QuestStatus::IN_PROGRESS) {
-            _quests[i].advance(amount);
-
-            if (_quests[i].isCompleted()) {
-                if (i + 1 < _quests.size()) {
-                    _quests[i + 1].accept(); // Passe la suivante en IN_PROGRESS
-                    _trackedIndex = static_cast<int>(i + 1);
-                    _selectedIndex = static_cast<int>(i + 1);
-                }
-            }
-            return true;
-        }
+// The server's list is the truth: keep only its quests, in its order
+void QuestLog::OnQuests(const JsonValue &list) {
+  std::vector<Quest> quests;
+  for (const JsonValue &entry : list.asArray()) {
+    Quest quest{entry["quest_id"].asString(), "", "", false, ""};
+    if (const Quest *known = Find(quest.id)) {
+      quest = *known;
     }
-    return false;
+    quest.completed = (entry["status"].asString() == "completed");
+    quest.progress = entry["progress"].asString();
+    quests.push_back(quest);
+  }
+  _quests = std::move(quests);
+  if (_selected >= static_cast<int>(_quests.size()))
+    _selected = 0;
 }
 
-std::string QuestLog::Update(Vector2 mousePos, int screenWidth, int screenHeight) {
-    if (!_isOpen) return "";
+Rectangle QuestLog::Panel(int screenWidth, int screenHeight) const {
+  const float w = 820.0f;
+  const float h = 580.0f;
+  return {(screenWidth - w) / 2.0f, (screenHeight - h) / 2.0f, w, h};
+}
 
-    if (IsKeyPressed(KEY_ESCAPE)) {
-        SetOpen(false);
-        return "";
-    }
+Rectangle QuestLog::Row(const Rectangle &panel, size_t index) const {
+  return {panel.x + 30.0f, panel.y + 75.0f + index * 58.0f, 320.0f, 50.0f};
+}
 
-    const float panelW = 820.0f;
-    const float panelH = 580.0f;
-    const float panelX = (static_cast<float>(screenWidth) - panelW) / 2.0f;
-    const float panelY = (static_cast<float>(screenHeight) - panelH) / 2.0f;
-
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-        for (size_t i = 0; i < _quests.size(); ++i) {
-            if (_quests[i].getStatus() == QuestStatus::AVAILABLE) continue;
-
-            Rectangle rowRec = { panelX + 30.0f, panelY + 75.0f + i * 58.0f, 320.0f, 50.0f };
-            if (CheckCollisionPointRec(mousePos, rowRec)) {
-                _selectedIndex = static_cast<int>(i);
-                return "";
-            }
-        }
-    }
-
-    return "";
+void QuestLog::Update(Vector2 mousePos, int screenWidth, int screenHeight) {
+  if (!_isOpen)
+    return;
+  if (IsKeyPressed(KEY_ESCAPE)) {
+    SetOpen(false);
+    return;
+  }
+  if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+    return;
+  const Rectangle panel = Panel(screenWidth, screenHeight);
+  for (size_t i = 0; i < _quests.size(); ++i) {
+    if (CheckCollisionPointRec(mousePos, Row(panel, i)))
+      _selected = static_cast<int>(i);
+  }
 }
 
 void QuestLog::DrawJournal(int screenWidth, int screenHeight) const {
-    if (!_isOpen) return;
+  if (!_isOpen)
+    return;
+  DrawRectangle(0, 0, screenWidth, screenHeight, Fade(BLACK, 0.55f));
+  const Rectangle panel = Panel(screenWidth, screenHeight);
+  DrawRectangleRounded(panel, 0.04f, 8, {28, 30, 38, 245});
+  DrawRectangleRoundedLinesEx(panel, 0.04f, 8, 2.0f, LIGHTGRAY);
+  UiFont::Draw("QUEST LOG [Q / ESC]", (int)panel.x + 30, (int)panel.y + 22, 24,
+               WHITE);
 
-    DrawRectangle(0, 0, screenWidth, screenHeight, Fade(BLACK, 0.55f));
+  if (_quests.empty()) {
+    UiFont::Draw("No quest yet. Talk to someone [E], then ask for a quest "
+                 "[F].",
+                 (int)panel.x + 30, (int)panel.y + 90, 20, LIGHTGRAY);
+    return;
+  }
+  for (size_t i = 0; i < _quests.size(); ++i) {
+    const Quest &q = _quests[i];
+    const Rectangle row = Row(panel, i);
+    const bool selected = static_cast<int>(i) == _selected;
+    DrawRectangleRec(row, selected ? Color{65, 85, 125, 255}
+                                   : Color{42, 45, 55, 255});
+    DrawRectangleLinesEx(row, selected ? 2.5f : 1.0f, selected ? YELLOW : GRAY);
+    UiFont::Draw(Title(q.id).c_str(), (int)row.x + 12, (int)row.y + 16, 18,
+                 q.completed ? GREEN : WHITE);
+  }
 
-    const float panelW = 820.0f;
-    const float panelH = 580.0f;
-    const float panelX = (screenWidth - panelW) / 2.0f;
-    const float panelY = (screenHeight - panelH) / 2.0f;
-
-    DrawRectangleRounded({ panelX, panelY, panelW, panelH }, 0.04f, 8, { 28, 30, 38, 245 });
-    DrawRectangleRoundedLinesEx({ panelX, panelY, panelW, panelH }, 0.04f, 8, 2.0f, LIGHTGRAY);
-    UiFont::Draw("QUEST LOG [Q / ESC]", static_cast<int>(panelX + 30), static_cast<int>(panelY + 22), 24, WHITE);
-
-    for (size_t i = 0; i < _quests.size(); ++i) {
-        const Quest& q = _quests[i];
-        Rectangle rowRec = { panelX + 30.0f, panelY + 75.0f + i * 58.0f, 320.0f, 50.0f };
-
-        bool isLocked   = (q.getStatus() == QuestStatus::AVAILABLE);
-        bool isSelected = (!isLocked && static_cast<int>(i) == _selectedIndex);
-        bool isTracked  = (q.getStatus() == QuestStatus::IN_PROGRESS);
-
-        DrawRectangleRec(rowRec, isLocked ? Color{ 32, 34, 42, 255 } : (isSelected ? Color{ 65, 85, 125, 255 } : Color{ 42, 45, 55, 255 }));
-        DrawRectangleLinesEx(rowRec, isSelected ? 2.5f : 1.0f, isSelected ? YELLOW : (isLocked ? DARKGRAY : GRAY));
-
-        if (isLocked) {
-            UiFont::Draw("??? (Locked)", static_cast<int>(rowRec.x + 12), static_cast<int>(rowRec.y + 16), 18, DARKGRAY);
-        } else {
-            Color titleColor = (q.getStatus() == QuestStatus::COMPLETED) ? GREEN : WHITE;
-            std::string label = (isTracked ? "> " : "") + q.getTitle();
-            UiFont::Draw(label.c_str(), static_cast<int>(rowRec.x + 12), static_cast<int>(rowRec.y + 16), 18, titleColor);
-        }
-    }
-
-    DrawLine(static_cast<int>(panelX + 370), static_cast<int>(panelY + 75),
-             static_cast<int>(panelX + 370), static_cast<int>(panelY + panelH - 25), GRAY);
-
-    if (_selectedIndex >= 0 && _selectedIndex < static_cast<int>(_quests.size())) {
-        const Quest& selected = _quests[_selectedIndex];
-        if (selected.getStatus() != QuestStatus::AVAILABLE) {
-            float detailX = panelX + 390.0f;
-
-            UiFont::Draw(selected.getTitle().c_str(), static_cast<int>(detailX), static_cast<int>(panelY + 85), 24, YELLOW);
-
-            const char* statusText = (selected.getStatus() == QuestStatus::COMPLETED) ? "COMPLETED" : "IN PROGRESS";
-            Color statusColor = (selected.getStatus() == QuestStatus::COMPLETED) ? GREEN : ORANGE;
-            UiFont::Draw(statusText, static_cast<int>(detailX), static_cast<int>(panelY + 120), 16, statusColor);
-
-            UiFont::Draw(selected.getDescription().c_str(), static_cast<int>(detailX), static_cast<int>(panelY + 160), 18, RAYWHITE);
-
-            UiFont::Draw(TextFormat("Progress: %d / %d", selected.getCurrentProgress(), selected.getTargetProgress()),
-                     static_cast<int>(detailX), static_cast<int>(panelY + 320), 20, WHITE);
-        }
-    }
+  DrawLine((int)panel.x + 370, (int)panel.y + 75, (int)panel.x + 370,
+           (int)(panel.y + panel.height) - 25, GRAY);
+  const Quest &q = _quests[_selected];
+  const int x = (int)panel.x + 390;
+  UiFont::Draw(Title(q.id).c_str(), x, (int)panel.y + 85, 24, YELLOW);
+  UiFont::Draw(q.completed ? "COMPLETED" : "IN PROGRESS", x, (int)panel.y + 120,
+               16, q.completed ? GREEN : ORANGE);
+  UiFont::Draw(UiFont::Wrap(q.description, 18, 400).c_str(), x,
+               (int)panel.y + 160, 18, RAYWHITE);
+  if (!q.completed) {
+    UiFont::Draw(TextFormat("Progress: %s", q.progress.c_str()), x,
+                 (int)panel.y + 320, 20, WHITE);
+  }
+  if (!q.reward.empty()) {
+    UiFont::Draw(TextFormat("Reward: %s", q.reward.c_str()), x,
+                 (int)panel.y + 350, 20, GOLD);
+  }
 }
 
+// The first active quest, top right
 void QuestLog::DrawTracker(int screenWidth) const {
-    if (_trackedIndex < 0 || _trackedIndex >= static_cast<int>(_quests.size())) return;
-
-    const Quest& q = _quests[_trackedIndex];
-    if (q.getStatus() == QuestStatus::AVAILABLE) return;
-
-    const float boxW = 340.0f;
-    const float boxH = 95.0f;
-    const float boxX = screenWidth - boxW - 25.0f;
-    const float boxY = 25.0f;
-
-    DrawRectangleRounded({ boxX, boxY, boxW, boxH }, 0.1f, 6, Fade(BLACK, 0.65f));
-    DrawRectangleRoundedLinesEx({ boxX, boxY, boxW, boxH }, 0.1f, 6, 1.5f, q.isCompleted() ? GREEN : GOLD);
-
-    UiFont::Draw("CURRENT TASK [Q]", static_cast<int>(boxX + 15), static_cast<int>(boxY + 10), 14, GOLD);
-    UiFont::Draw(q.getTitle().c_str(), static_cast<int>(boxX + 15), static_cast<int>(boxY + 32), 18, WHITE);
-
-    if (q.isCompleted()) {
-        UiFont::Draw("All tasks completed!", static_cast<int>(boxX + 15), static_cast<int>(boxY + 60), 16, GREEN);
-    } else {
-        UiFont::Draw(TextFormat("Progress: %d / %d", q.getCurrentProgress(), q.getTargetProgress()),
-                 static_cast<int>(boxX + 15), static_cast<int>(boxY + 60), 16, LIGHTGRAY);
+  const Quest *current = nullptr;
+  for (const Quest &q : _quests) {
+    if (!q.completed) {
+      current = &q;
+      break;
     }
+  }
+  const float w = 340.0f;
+  const float h = 95.0f;
+  const float x = screenWidth - w - 25.0f;
+  const float y = 25.0f;
+  DrawRectangleRounded({x, y, w, h}, 0.1f, 6, Fade(BLACK, 0.65f));
+  DrawRectangleRoundedLinesEx({x, y, w, h}, 0.1f, 6, 1.5f,
+                              current ? GOLD : GREEN);
+  UiFont::Draw("CURRENT QUEST [Q]", (int)x + 15, (int)y + 10, 14, GOLD);
+  if (current != nullptr) {
+    UiFont::Draw(Title(current->id).c_str(), (int)x + 15, (int)y + 32, 18,
+                 WHITE);
+    UiFont::Draw(TextFormat("Progress: %s", current->progress.c_str()),
+                 (int)x + 15, (int)y + 60, 16, LIGHTGRAY);
+  } else if (_quests.empty()) {
+    UiFont::Draw("None: talk to someone [E],\nthen ask for a quest [F]",
+                 (int)x + 15, (int)y + 34, 16, LIGHTGRAY);
+  } else {
+    UiFont::Draw("All quests completed!", (int)x + 15, (int)y + 45, 18, GREEN);
+  }
 }

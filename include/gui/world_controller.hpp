@@ -1,76 +1,89 @@
 #pragma once
 
-#include "raylib.h"
 #include "gui/asset_manager.hpp"
-#include "gui/room.hpp"
 #include "gui/button.hpp"
 #include "gui/game_types.hpp"
-#include "gui/mini_games.hpp"
-#include "gui/quest_log.hpp"
-#include "gui/inventory.hpp"
-#include "player.hpp"
+#include "gui/room.hpp"
+#include "raylib.h"
+#include <map>
+#include <string>
 #include <unordered_map>
 #include <vector>
-#include <string>
-#include <memory>
 
+// What the player did in the room this frame. GameApp turns it into an RFC
+// command (or a cosmetic animation).
+struct WorldEvent {
+  enum class Kind {
+    None,
+    Door,    // walked into a door: target = direction (MOVE)
+    Npc,     // E near an NPC: target = npc id (TALK)
+    Enemy,   // E near an enemy: target = npc id (fight screen, ATTACK)
+    Item,    // E near an item: target = item id (TAKE)
+    Machine, // E near a machine: target = "bench", "press" or "treadmill"
+    Shower,  // E near the shower
+  };
+  Kind kind{Kind::None};
+  std::string target{};
+};
+
+// The room on screen: background, walls, doors, things to use with E, the
+// items and players the server says are here, and the player walking.
 class WorldController {
 public:
-    void Init(AssetManager& manager, int screenWidth, int screenHeight);
+  void Init(AssetManager &manager);
 
-    Rooms GetCurrentRoom() const { return _currentRoom; }
-    float GetPlayerScale() const { return _scale; }
-    Vector2 GetPlayerPos() const { return { _destRec.x, _destRec.y }; }
-    float GetButtonFrameWidth() const { return _bframeWidth; }
-    float GetButtonFrameHeight() const { return _bframeHeight; }
-    float GetCropOffset() const { return _cropOffset; }
-    bool IsTalking() const { return _npcButton->getIsTalking() || _showerButton->getIsTalking() || _partnerButton->getIsTalking(); }
+  Rooms GetCurrentRoom() const { return _currentRoom; }
 
-    void Update(
-        int screenWidth,
-        int screenHeight,
-        bool canInteract,
-        Player& player,
-        Inventory& inventory,
-        QuestLog& questLog,
-        MiniGames& miniGames,   
-        std::vector<WorldItem>& droppedItems,
-        float& lowEnergyTimer,
-        const MiniGames::CommandCallback& sendCmd
-    );
+  // Show `room`, after the server confirmed it (MOVE reply, or LOOK after a
+  // respawn). The player appears at the door they came through, if any.
+  void EnterRoom(Rooms room);
+  // The room's content, from the server's LOOK
+  void SetItems(const std::vector<std::string> &itemIds);
+  void SetPlayers(const std::vector<std::string> &usernames);
+  void AddPlayer(const std::string &username);
+  void RemovePlayer(const std::string &username);
 
-    void DrawRoom(int screenWidth, int screenHeight) const;
-    void DrawPlayerAndDialogs(int screenWidth, int screenHeight, bool hidePlayer, bool drawDialogs) const;
+  // Moves the player (if `canMove`) and reports what they did
+  WorldEvent Update(bool canMove);
+  void Draw(bool showHitboxes, bool hidePlayer) const;
 
 private:
-    Rectangle GetFeetHitbox(float x, float y) const;
-    void HandleRoomTransitions();
-    void Respawn();
+  // Something to use with E in a room: an NPC, an enemy, a machine, the
+  // shower
+  struct Spot {
+    Rooms room;
+    WorldEvent::Kind kind;
+    std::string target;
+    InteractiveButton button;
+  };
 
-    std::unordered_map<std::string, Texture2D> _playerTextures;
-    Texture2D _currentGuy{};
-    Texture2D _buttonsTex{};
-    float _bframeWidth{0.0f};
-    float _bframeHeight{0.0f};
-    float _cropOffset{3.0f};
+  InteractiveButton MakeButton(float x, float y) const;
+  Rectangle GetFeetHitbox(float x, float y) const;
+  void Walk(const std::vector<Rectangle> &walls);
+  const std::vector<Rectangle> &Walls() const;
 
-    std::unique_ptr<Room> _reception, _lockerRoom, _muscu, _cardio, _pool, _climbing, _sauna, _massage, _parking;
-    std::unique_ptr<InteractiveButton> _npcButton, _shopButton, _fightButton, _showerButton, _partnerButton;
-    // One enemy per room, as in world.json: muscu, cardio, pool
-    std::unique_ptr<InteractiveButton> _cardioFightButton, _poolFightButton;
-    const AssetManager* _manager{nullptr};
-    std::unique_ptr<InteractiveButton> _pressButton, _benchButton, _treadmillButton;
+  const AssetManager *_manager{nullptr};
+  std::map<Rooms, Room> _rooms;
+  std::vector<Spot> _spots;
+  std::vector<WorldItem> _items;
+  std::vector<RemotePlayer> _players;
 
-    Rooms _currentRoom{Rooms::Reception};
-    Rooms _previousRoom{Rooms::Reception};
-    bool _wasShowering{false};
+  Rooms _currentRoom{Rooms::Reception};
+  bool _inDoor{false}; // a door is used once per visit of its zone
 
-    Rectangle _frameRec{};
-    Rectangle _destRec{};
-    bool _frameFaces{true};
-    int _currentFrame{0};
-    int _framesCounter{0};
-    int _framesSpeed{8};
-    float _speed{9.0f};
-    float _scale{0.6f};
+  std::unordered_map<std::string, Texture2D> _playerTextures;
+  Texture2D _currentGuy{};
+  Texture2D _buttonsTex{};
+  float _bframeWidth{0.0f};
+  float _bframeHeight{0.0f};
+  float _cropOffset{3.0f};
+
+  Rectangle _frameRec{};
+  Rectangle _destRec{};
+  bool _frameFaces{true};
+  int _currentFrame{0};
+  int _framesCounter{0};
+  int _framesSpeed{8};
+  float _speed{9.0f};
+  float _scale{0.6f};
 };

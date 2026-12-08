@@ -1,88 +1,73 @@
 #pragma once
 
-#include "raylib.h"
 #include "gui/asset_manager.hpp"
-#include "gui/inventory.hpp"
-#include "gui/quest_log.hpp"
-#include "player.hpp"
+#include "gui/json_parser.hpp"
+#include "raylib.h"
 #include <string>
-#include <functional>
 
 enum class ExerciseType { NONE, BENCH, SQUATS, SPRINT };
 
+// Full-screen scenes drawn over the room:
+// - exercises: a short animation, for fun only. The RFC has no command for
+//   them, so they change nothing on the server.
+// - fights: the server plays them (README "Combat system"). The screen
+//   sends the player's choice (ATTACK <npc>, DEFEND, FLEE) and shows the
+//   server's answer.
 class MiniGames {
 public:
-    using CommandCallback = std::function<void(const std::string&)>;
+  void Init(AssetManager &manager);
 
-    void Init(AssetManager& manager);
+  bool IsAnyActive() const { return _isFighting || IsExercising(); }
+  bool IsExercising() const { return _activeExercise != ExerciseType::NONE; }
 
-    bool IsAnyActive() const { return _isShopOpen || _isFighting || _activeExercise != ExerciseType::NONE; }
-    bool IsShopOpen() const { return _isShopOpen; }
-    bool IsFighting() const { return _isFighting; }
-    bool IsExercising() const { return _activeExercise != ExerciseType::NONE; }
+  void StartExercise(ExerciseType type);
 
-    void OpenShop() { _isShopOpen = true; }
-    void CloseShop() { _isShopOpen = false; }
+  void OpenFight(const EnemyMeta &enemy, int playerHp);
+  // The server's reply to the command Update() returned (ATTACK, DEFEND or
+  // FLEE): {"attacker_hp", "target_hp", "damage", "damage_taken", "status"}
+  void OnFightReply(const std::string &action, const JsonValue &reply);
+  void CloseFight() { _isFighting = false; }
 
-    bool TryStartExercise(ExerciseType type, const std::string& questId, Player& player);
-    bool TryStartFight(Player& player, const EnemyMeta& enemy);
-    // True once after a defeat: the player must respawn in the reception
-    bool ConsumeRespawn() { bool r = _respawnPending; _respawnPending = false; return r; }
-
-    void Update(float dt, Player& player, Inventory& inventory, QuestLog& questLog, AssetManager& manager, const CommandCallback& sendCmd);
-    void Draw(int screenWidth, int screenHeight, const Player& player) const;
-
-    static constexpr int EXERCISE_ENERGY_COST = 25;
-    static constexpr int FIGHT_ENERGY_COST = 20;
-    static constexpr int BASE_DAMAGE = 35; // same as the server's ATTACK
+  // Returns the command to send to the server, or ""
+  std::string Update(float dt);
+  void Draw(int screenWidth, int screenHeight) const;
 
 private:
-    // PLAYER_CHOICE: [1] ATTACK (QTE), [2] DEFEND, [3] FLEE. The player always
-    // acts first, then the enemy hits back (server rules, README "Combat").
-    enum class FightState { PLAYER_WAIT, PLAYER_CHOICE, PLAYER_QTE, PLAYER_ATTACK, PLAYER_DEFEND, NPC_WAIT, NPC_ATTACK, END };
-    enum class FightResult { NONE, VICTORY, FLED, DEFEAT };
+  // CHOOSE: waiting for a key; WAITING: for the server's reply; ROUND:
+  // showing the reply (the player's move, then the enemy's hit); OVER:
+  // victory, defeat or fled.
+  enum class Phase { CHOOSE, WAITING, ROUND, OVER };
+  static constexpr float ROUND_TIME = 1.6f;
+  static constexpr float EXERCISE_TIME = 6.0f;
 
-    void EnemyStrikes(Player& player, bool halfDamage);
+  bool InEnemyTurn() const {
+    return _phase == Phase::ROUND && _timer < ROUND_TIME / 2;
+  }
 
-    // Shop
-    Texture2D _shopTex{};
-    float _shopScale{0.7f};
-    bool _isShopOpen{false};
-    Rectangle _item1{ 615.0f, 491.0f, 310.0f, 55.0f };
-    Rectangle _item2{ 615.0f, 818.0f, 310.0f, 55.0f };
-    Rectangle _item3{ 1165.0f, 491.0f, 310.0f, 55.0f };
-    Rectangle _item4{ 1182.0f, 818.0f, 290.0f, 55.0f };
-    float _shopClickTimers[4]{ 0.0f, 0.0f, 0.0f, 0.0f };
+  // Exercises
+  Texture2D _benchTex{};
+  Texture2D _squatsTex{};
+  Texture2D _sprintTex{};
+  ExerciseType _activeExercise{ExerciseType::NONE};
+  float _exerciseDuration{0.0f};
+  float _exerciseSwap{0.0f};
+  int _exerciseFrame{0};
 
-    // Exercices
-    Texture2D _benchTex{};
-    Texture2D _squatsTex{};
-    Texture2D _sprintTex{};
-    ExerciseType _activeExercise{ExerciseType::NONE};
-    std::string _pendingQuestId{};
-    float _exerciseDuration{0.0f};
-    float _exerciseSwap{0.0f};
-    int _exerciseFrame{0};
-
-    // Fight QTE
-    Texture2D _fightBgTex{};
-    Texture2D _leftFightTex{};
-    Texture2D _rightFightTex{};
-    float _fightBgScale{1.5f};
-    float _spriteScale{0.8f};
-    bool _isFighting{false};
-    int _npcEnergy{100};
-    EnemyMeta _enemy{};
-    bool _riposte{false};      // after DEFEND: next hit deals x1.5
-    bool _halfCounter{false};  // DEFEND/FLEE: the enemy's hit is halved
-    bool _fleeing{false};
-    int _lastDamage{0};
-    int _lastTaken{0};
-    FightResult _result{FightResult::NONE};
-    bool _respawnPending{false};
-    FightState _fState{FightState::PLAYER_WAIT};
-    int _qteKey{0};
-    float _fightTimer{0.0f};
-    int _pFrame{0};
-    int _nFrame{3};
+  // Fight
+  Texture2D _fightBgTex{};
+  Texture2D _leftFightTex{};
+  Texture2D _rightFightTex{};
+  float _fightBgScale{1.5f};
+  float _spriteScale{0.8f};
+  bool _isFighting{false};
+  EnemyMeta _enemy{};
+  Phase _phase{Phase::CHOOSE};
+  float _timer{0.0f};
+  bool _started{false};  // after the first ATTACK: DEFEND and FLEE work
+  std::string _action{}; // the last command: ATTACK, DEFEND or FLEE
+  std::string _status{}; // the server's: combat, victory, defeat, fled
+  int _playerHp{0};
+  int _enemyHp{0};
+  int _damage{0};
+  int _taken{0};
 };

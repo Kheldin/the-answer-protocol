@@ -100,7 +100,7 @@ void Logger::event(LogLevel level, std::string_view event,
       if (key == "ts" || key == "level" || key == "event") {
         continue; // reserved: a field must not hide the entry's own data
       }
-      entry[key] = std::move(value);
+      entry[key] = value;
     }
   }
   // One line per entry, flushed so that `tail -f logfile` is live. At the

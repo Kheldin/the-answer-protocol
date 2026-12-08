@@ -1,178 +1,108 @@
 #include "gui/inventory.hpp"
-#include "gui/asset_manager.hpp"
 #include "gui/ui_font.hpp"
 
-
-Inventory::Inventory(AssetManager& manager) {
-    AddItem(Item("Whey Protein", ItemType::CONSUMABLE, manager.getWheyTexture(), 25, 1));
-    AddItem(Item("Creatine", ItemType::CONSUMABLE, manager.getCreatineTexture(), 15, 1));
-    AddItem(Item("Testo", ItemType::BOOSTER, manager.getTestoTexture(), 10, 1));
-    AddItem(Item("Supplements", ItemType::CONSUMABLE, manager.getSupplementsTexture(), 20, 1));
-}
-void Inventory::Toggle() {
-    isOpen = !isOpen;
-    if (!isOpen) selectedIndex = -1;
-}
-
-bool Inventory::IsOpen() const {
-    return isOpen;
-}
-
 void Inventory::SetOpen(bool open) {
-    isOpen = open;
-    if (!isOpen) selectedIndex = -1;
+  _isOpen = open;
+  _selected = -1;
 }
 
-void Inventory::AddItem(const Item& newItem) {
-    for (auto& item : _items) {
-        if (item.getName() == newItem.getName()) {
-            item.addQuantity(newItem.getQuantity());
-            return;
-        }
-    }
-    if (static_cast<int>(_items.size()) < MAX_SLOTS) {
-        _items.push_back(newItem);
-    }
+void Inventory::SetItems(std::vector<std::string> itemIds) {
+  _items = std::move(itemIds);
+  if (_selected >= static_cast<int>(_items.size())) {
+    _selected = -1;
+  }
 }
 
-void Inventory::RemoveItem(int index, int quantity) {
-    if (index < 0 || index >= static_cast<int>(_items.size())) return;
-
-    _items[index].removeQuantity(quantity);
-    if (_items[index].getQuantity() <= 0) {
-        _items.erase(_items.begin() + index);
-        selectedIndex = -1;
-    }
+Rectangle Inventory::Panel(int screenWidth, int screenHeight) const {
+  const float w = 540.0f;
+  const float h = 460.0f;
+  return {(screenWidth - w) / 2.0f, (screenHeight - h) / 2.0f, w, h};
 }
 
-std::string Inventory::Update(Vector2 mousePos, int screenWidth, int screenHeight, int& playerHP, int maxHP) {
-    if (!isOpen) return "";
+Rectangle Inventory::Slot(const Rectangle &panel, int index) const {
+  const float size = 100.0f;
+  const float gap = 20.0f;
+  const int col = index % COLS;
+  const int row = index / COLS;
+  return {panel.x + 40.0f + col * (size + gap),
+          panel.y + 70.0f + row * (size + gap), size, size};
+}
 
-    if (IsKeyPressed(KEY_ESCAPE)) {
-        SetOpen(false);
-        return "";
-    }
+Rectangle Inventory::DropButton(const Rectangle &panel) const {
+  return {panel.x + 40.0f, panel.y + panel.height - 60.0f, 140.0f, 40.0f};
+}
 
-    const float panelW = 540.0f;
-    const float panelH = 460.0f;
-    const float panelX = (static_cast<float>(screenWidth) - panelW) / 2.0f;
-    const float panelY = (static_cast<float>(screenHeight) - panelH) / 2.0f;
-
-    const float slotSize = 100.0f;
-    const float padding = 20.0f;
-    const float startX = panelX + 40.0f;
-    const float startY = panelY + 70.0f;
-
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-        for (int i = 0; i < MAX_SLOTS; ++i) {
-            int col = i % COLS;
-            int row = i / COLS;
-            Rectangle slotRec = {
-                startX + col * (slotSize + padding),
-                startY + row * (slotSize + padding),
-                slotSize,
-                slotSize
-            };
-
-            if (CheckCollisionPointRec(mousePos, slotRec)) {
-                selectedIndex = (i < static_cast<int>(_items.size())) ? i : -1;
-                return "";
-            }
-        }
-
-        if (selectedIndex >= 0 && selectedIndex < static_cast<int>(_items.size())) {
-            Rectangle useBtn  = { panelX + 40.0f,  panelY + panelH - 60.0f, 140.0f, 40.0f };
-            Rectangle dropBtn = { panelX + 200.0f, panelY + panelH - 60.0f, 140.0f, 40.0f };
-
-            if (CheckCollisionPointRec(mousePos, useBtn)) {
-                std::string itemName = _items[selectedIndex].getName();
-                if (_items[selectedIndex].use(playerHP, maxHP)) {
-                    if (_items[selectedIndex].getQuantity() <= 0) {
-                        _items.erase(_items.begin() + selectedIndex);
-                        selectedIndex = -1;
-                    }
-                    return "use " + itemName;
-                }
-                return "";
-            }
-
-            if (CheckCollisionPointRec(mousePos, dropBtn)) {
-                std::string itemName = _items[selectedIndex].getName();
-                RemoveItem(selectedIndex, 1);
-                return "drop " + itemName;
-            }
-        }
-    }
-
+std::string Inventory::Update(Vector2 mousePos, int screenWidth,
+                              int screenHeight) {
+  if (!_isOpen) {
     return "";
+  }
+  if (IsKeyPressed(KEY_ESCAPE)) {
+    SetOpen(false);
+    return "";
+  }
+  if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+    return "";
+  }
+  const Rectangle panel = Panel(screenWidth, screenHeight);
+  for (int i = 0; i < MAX_SLOTS; ++i) {
+    if (CheckCollisionPointRec(mousePos, Slot(panel, i))) {
+      _selected = (i < static_cast<int>(_items.size())) ? i : -1;
+      return "";
+    }
+  }
+  if (_selected >= 0 && CheckCollisionPointRec(mousePos, DropButton(panel))) {
+    const std::string id = _items[_selected];
+    _selected = -1;
+    return "DROP " + id; // the list changes with the next INVENTORY reply
+  }
+  return "";
 }
 
 void Inventory::Draw(int screenWidth, int screenHeight) const {
-    if (!isOpen) return;
+  if (!_isOpen) {
+    return;
+  }
+  DrawRectangle(0, 0, screenWidth, screenHeight, Fade(BLACK, 0.55f));
+  const Rectangle panel = Panel(screenWidth, screenHeight);
+  DrawRectangleRounded(panel, 0.05f, 8, {30, 32, 40, 245});
+  DrawRectangleRoundedLinesEx(panel, 0.05f, 8, 2.0f, LIGHTGRAY);
+  UiFont::Draw("INVENTORY [I]", (int)panel.x + 40, (int)panel.y + 20, 24,
+               WHITE);
 
-    DrawRectangle(0, 0, screenWidth, screenHeight, Fade(BLACK, 0.55f));
-
-    const float panelW = 540.0f;
-    const float panelH = 460.0f;
-    const float panelX = (screenWidth - panelW) / 2.0f;
-    const float panelY = (screenHeight - panelH) / 2.0f;
-
-    DrawRectangleRounded({ panelX, panelY, panelW, panelH }, 0.05f, 8, { 30, 32, 40, 245 });
-    DrawRectangleRoundedLinesEx({ panelX, panelY, panelW, panelH }, 0.05f, 8, 2.0f, LIGHTGRAY);
-    UiFont::Draw("INVENTORY [I]", static_cast<int>(panelX + 40), static_cast<int>(panelY + 20), 24, WHITE);
-
-    const float slotSize = 100.0f;
-    const float padding = 20.0f;
-    const float startX = panelX + 40.0f;
-    const float startY = panelY + 70.0f;
-
-    for (int i = 0; i < MAX_SLOTS; ++i) {
-        int col = i % COLS;
-        int row = i / COLS;
-        Rectangle slotRec = {
-            startX + col * (slotSize + padding),
-            startY + row * (slotSize + padding),
-            slotSize,
-            slotSize
-        };
-
-        bool isSelected = (i == selectedIndex);
-        DrawRectangleRec(slotRec, isSelected ? Color{ 70, 90, 130, 255 } : Color{ 45, 48, 58, 255 });
-        DrawRectangleLinesEx(slotRec, isSelected ? 3.0f : 1.5f, isSelected ? YELLOW : GRAY);
-
-        if (i < static_cast<int>(_items.size())) {
-            const auto& item = _items[i];
-            Texture2D tex = item.getTexture();
-
-            if (tex.id != 0) {
-                Rectangle src = { 0.0f, 0.0f, static_cast<float>(tex.width), static_cast<float>(tex.height) };
-                Rectangle dst = { slotRec.x + 10.0f, slotRec.y + 10.0f, slotSize - 20.0f, slotSize - 20.0f };
-                DrawTexturePro(tex, src, dst, { 0.0f, 0.0f }, 0.0f, WHITE);
-            } else {
-                // Fallback text if the the texture is unloaded.
-                std::string shortName = item.getName().substr(0, 9);
-                UiFont::Draw(shortName.c_str(), static_cast<int>(slotRec.x + 8), static_cast<int>(slotRec.y + 35), 16, WHITE);
-            }
-
-            if (item.getQuantity() > 1) {
-                UiFont::Draw(TextFormat("x%d", item.getQuantity()), static_cast<int>(slotRec.x + 65), static_cast<int>(slotRec.y + 75), 16, GOLD);
-            }
-        }
+  for (int i = 0; i < MAX_SLOTS; ++i) {
+    const Rectangle slot = Slot(panel, i);
+    const bool selected = (i == _selected);
+    DrawRectangleRec(slot, selected ? Color{70, 90, 130, 255}
+                                    : Color{45, 48, 58, 255});
+    DrawRectangleLinesEx(slot, selected ? 3.0f : 1.5f,
+                         selected ? YELLOW : GRAY);
+    if (i >= static_cast<int>(_items.size())) {
+      continue;
     }
-
-    if (selectedIndex >= 0 && selectedIndex < static_cast<int>(_items.size())) {
-        const auto& selected = _items[selectedIndex];
-        UiFont::Draw(selected.getName().c_str(), static_cast<int>(panelX + 360), static_cast<int>(panelY + panelH - 50), 18, YELLOW);
-
-        Rectangle useBtn  = { panelX + 40.0f,  panelY + panelH - 60.0f, 140.0f, 40.0f };
-        Rectangle dropBtn = { panelX + 200.0f, panelY + panelH - 60.0f, 140.0f, 40.0f };
-
-        DrawRectangleRec(useBtn, selected.isUsable() ? DARKGREEN : DARKGRAY);
-        DrawRectangleLinesEx(useBtn, 1.5f, WHITE);
-        UiFont::Draw("USE", static_cast<int>(useBtn.x + 48), static_cast<int>(useBtn.y + 10), 20, WHITE);
-
-        DrawRectangleRec(dropBtn, MAROON);
-        DrawRectangleLinesEx(dropBtn, 1.5f, WHITE);
-        UiFont::Draw("DROP", static_cast<int>(dropBtn.x + 40), static_cast<int>(dropBtn.y + 10), 20, WHITE);
+    const ItemMeta *meta = _manager->getItemMeta(_items[i]);
+    if (meta != nullptr && meta->texture.id != 0) {
+      const Texture2D tex = meta->texture;
+      const Rectangle src = {0.0f, 0.0f, (float)tex.width, (float)tex.height};
+      const Rectangle dst = {slot.x + 10.0f, slot.y + 10.0f, slot.width - 20.0f,
+                             slot.height - 20.0f};
+      DrawTexturePro(tex, src, dst, {0.0f, 0.0f}, 0.0f, WHITE);
+    } else {
+      UiFont::Draw(_items[i].substr(0, 9).c_str(), (int)slot.x + 8,
+                   (int)slot.y + 35, 16, WHITE);
     }
+  }
+
+  if (_items.empty()) {
+    UiFont::Draw("Empty: pick up items with [E]", (int)panel.x + 40,
+                 (int)(panel.y + panel.height) - 50, 18, LIGHTGRAY);
+  } else if (_selected >= 0) {
+    const ItemMeta *meta = _manager->getItemMeta(_items[_selected]);
+    const std::string name = meta ? meta->name : _items[_selected];
+    const Rectangle drop = DropButton(panel);
+    DrawRectangleRec(drop, MAROON);
+    DrawRectangleLinesEx(drop, 1.5f, WHITE);
+    UiFont::Draw("DROP", (int)drop.x + 40, (int)drop.y + 10, 20, WHITE);
+    UiFont::Draw(name.c_str(), (int)drop.x + 170, (int)drop.y + 10, 18, YELLOW);
+  }
 }

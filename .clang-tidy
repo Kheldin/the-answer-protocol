@@ -1,0 +1,21 @@
+# Static analysis run by make lint: likely bugs, slow code, and the C++
+# core analyzer. Checks that only argue about style are left out.
+# Turned off:
+# - narrowing-conversions: int to float is everywhere in the GUI's drawing
+#   code (raylib takes floats) and harmless there;
+# - easily-swappable-parameters, enum-size, optin.performance.Padding:
+#   advice about style and bytes, not bugs.
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  clang-analyzer-*,
+  -clang-analyzer-optin.performance.Padding,
+  performance-*,
+  -performance-enum-size,
+  misc-redundant-expression,
+  readability-container-size-empty,
+  readability-redundant-string-cstr
+WarningsAsErrors: '*'
+HeaderFilterRegex: '^include/'

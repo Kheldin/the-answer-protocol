@@ -55,7 +55,9 @@ public:
   NpcData *getNpc(const std::string &id);
   const ItemData *getItem(const std::string &id) const;
   const QuestData *getQuest(const std::string &id) const;
-  const std::unordered_map<std::string, QuestData> &getQuests() const { return _quests; }
+  const std::unordered_map<std::string, QuestData> &getQuests() const {
+    return _quests;
+  }
 
   std::string resolveItemId(const std::string &idOrName) const;
   std::string resolveNpcId(const std::string &idOrName) const;

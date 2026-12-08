@@ -1,39 +1,17 @@
-#include "raylib.h"
 #include "gui/button.hpp"
-#include "gui/ui_font.hpp"
-#include <string>
 
-void InteractiveButton::Update(Rectangle playerHitbox, bool inSameRoom) {
-        isNear = inSameRoom && CheckCollisionRecs(playerHitbox, interactionZone);
-        
-        if (isNear) {
-            if (IsKeyPressed(KEY_E)) {
-                isTalking = !isTalking;
-            }
-        } else {
-            isTalking = false;
-        }
-    }
-
-void InteractiveButton::Draw(Texture2D texture, float bframeWidth, float bframeHeight, float cropOffset) {
-    int index = isNear ? 3 : 5;
-    int col = index % 2;
-    int row = index / 2;
-
-    Rectangle sourceRec = {
-        (col * bframeWidth) + cropOffset,
-        row * bframeHeight,
-        bframeWidth - cropOffset,
-        bframeHeight
-    };
-
-    DrawTexturePro(texture, sourceRec, bounds, {0.0f, 0.0f}, 0.0f, WHITE);
+bool InteractiveButton::Update(Rectangle playerFeet, bool enabled) {
+  _isNear = enabled && CheckCollisionRecs(playerFeet, _zone);
+  return _isNear && IsKeyPressed(KEY_E);
 }
 
-void InteractiveButton::DrawDialog(int screenWidth, int screenHeight) {
-    if (isTalking && !dialogText.empty()) {
-        DrawRectangle(50, screenHeight - 120, screenWidth - 100, 100, LIGHTGRAY);
-        DrawRectangleLines(50, screenHeight - 120, screenWidth - 100, 100, BLACK);
-        UiFont::Draw(dialogText.c_str(), 70, screenHeight - 100, 20, BLACK);
-    }
+void InteractiveButton::Draw(Texture2D texture, float frameWidth,
+                             float frameHeight, float cropOffset) const {
+  // Frame 3 of the sprite sheet when near (highlighted), frame 5 otherwise
+  const int index = _isNear ? 3 : 5;
+  const int col = index % 2;
+  const int row = index / 2;
+  const Rectangle source = {(col * frameWidth) + cropOffset, row * frameHeight,
+                            frameWidth - cropOffset, frameHeight};
+  DrawTexturePro(texture, source, _bounds, {0.0f, 0.0f}, 0.0f, WHITE);
 }

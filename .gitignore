@@ -1,13 +1,13 @@
 # Prerequisites
 *.d
 
-<<<<<<< HEAD
-# logfile
+# Server log (written by the server at run time)
 logfile
 
+# The subject is not part of the project
+en.subject.pdf
+
 # Executables
-=======
->>>>>>> gui
 gui.out
 server.out
 cli.out

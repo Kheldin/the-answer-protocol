@@ -1,6 +1,9 @@
 #include <algorithm>
 #include <cctype>
+#include <charconv>
+#include <cstring>
 #include <string_view>
+#include <system_error>
 bool has_whitespace(std::string_view s) {
   if (s.find_first_of(" \n\t\r\v\f") != std::string_view::npos) {
     return (true);
@@ -103,4 +106,14 @@ bool is_valid_utf8(std::string_view s) {
     i += length;
   }
   return true;
+}
+
+int parse_port(const char *text) {
+  int port{};
+  const char *end{text + std::strlen(text)};
+  const auto [last, error] = std::from_chars(text, end, port);
+  if (error != std::errc{} || last != end || port < 1 || port > 65535) {
+    return -1;
+  }
+  return port;
 }

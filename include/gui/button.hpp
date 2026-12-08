@@ -1,23 +1,22 @@
 #pragma once
 
 #include "raylib.h"
-#include <string>
 
+// An "E" prompt drawn at `bounds`. The player can use it while their feet
+// are in `zone`.
 class InteractiveButton {
 public:
-    InteractiveButton(Rectangle b, Rectangle zone, std::string text) 
-        : bounds(b), interactionZone(zone), dialogText(text), isNear(false), isTalking(false) {}
-    void Update(Rectangle playerHitbox, bool inSameRoom);
-    void Draw(Texture2D texture, float bframeWidth, float bframeHeight, float cropOffset);
-    void DrawDialog(int screenWidth, int screenHeight);
+  InteractiveButton(Rectangle bounds, Rectangle zone)
+      : _bounds(bounds), _zone(zone) {}
 
-    bool getIsTalking() const { return isTalking; }
-    void setIsTalking(bool state) { isTalking = state; }
+  // True on the frame E is pressed while the player is near it
+  bool Update(Rectangle playerFeet, bool enabled);
+  void Draw(Texture2D texture, float frameWidth, float frameHeight,
+            float cropOffset) const;
+  bool IsNear() const { return _isNear; }
 
 private:
-    Rectangle bounds;
-    Rectangle interactionZone;
-    std::string dialogText;
-    bool isNear;
-    bool isTalking;
+  Rectangle _bounds;
+  Rectangle _zone;
+  bool _isNear{false};
 };

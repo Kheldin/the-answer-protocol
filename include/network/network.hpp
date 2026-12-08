@@ -3,8 +3,8 @@
 #include "utils/logger.hpp"
 #include <chrono>
 #include <functional>
-#include <nlohmann/json.hpp>
 #include <netinet/in.h>
+#include <nlohmann/json.hpp>
 #include <poll.h>
 #include <string>
 #include <string_view>
@@ -62,7 +62,7 @@ struct RateWindow {
 };
 
 // Abuse thresholds: legitimate play stays far below them (the GUI sends at
-// most 3 commands for one action).
+// most 6 commands at once, on login).
 constexpr int FLOOD_MAX_COMMANDS{20}; // per client, per FLOOD_WINDOW
 constexpr std::chrono::seconds FLOOD_WINDOW{1};
 constexpr int RAPID_MAX_CONNECTIONS{10}; // per IP, per RAPID_WINDOW
@@ -72,7 +72,7 @@ class Client {
 public:
   explicit Client(int p_fd, std::string p_ipv4) {
     fd = p_fd;
-    ipv4 = p_ipv4;
+    ipv4 = std::move(p_ipv4);
     buffer.reserve(BUFFER_SIZE);
   }
   // Client(const Client &) = delete;
@@ -83,7 +83,7 @@ public:
   std::string ipv4{};
   std::string buffer{};
   bool discarding_line{false}; // skipping the rest of a too-long line
-  RateWindow commands_rate{};   // command flooding detection
+  RateWindow commands_rate{};  // command flooding detection
   ConState state{ConState::Connected};
   Player player{};
   Fight fight{};
@@ -183,5 +183,5 @@ private:
                       std::string_view target);
   void take(Client &client, Command &command);
   void drop(Client &client, Command &command);
-  void load_room_items();
+  void load_world();
 };

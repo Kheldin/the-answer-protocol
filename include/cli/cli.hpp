@@ -1,47 +1,38 @@
 #pragma once
 
+#include <atomic>
+#include <mutex>
+#include <queue>
 #include <string>
 #include <thread>
-#include <atomic>
-#include <queue>
-#include <mutex>
 
+// Connection to a TAP server, used two ways:
+// - interactive (cli.out): run() sends each typed line, and every line
+//   received is printed as soon as it arrives;
+// - by the GUI: sendToServer() sends, popReceivedMessage() reads the lines
+//   received (a background thread fills the queue).
 class Cli {
 public:
-    Cli(const std::string& ip, int port);
-    ~Cli();
-    void run();
+  Cli(const std::string &ip, int port, bool interactive = false);
+  ~Cli();
+  Cli(const Cli &) = delete;
+  Cli &operator=(const Cli &) = delete;
 
-    // Méthodes utilisées par GameApp (sans appeler run())
-    void sendToServer(const std::string& msg);
-    bool popReceivedMessage(std::string& outMsg);
-    bool isConnected() const { return fd != -1 && isRunning; }
+  void run();
+
+  void sendToServer(const std::string &msg);
+  bool popReceivedMessage(std::string &outMsg);
+  bool isConnected() const { return fd != -1 && isRunning; }
 
 private:
-    int fd{-1};
-    std::atomic<bool> isRunning{true};
-    std::thread listenerThread;
+  int fd{-1};
+  bool interactive{false};
+  std::atomic<bool> isRunning{true};
+  std::thread listenerThread;
 
-    std::mutex queueMutex;
-    std::queue<std::string> incomingMessages;
-    std::string recvBuffer;
-    
-    void parseCommand(const std::string& input);
-    void listenToServer();
-    
-    void cmdConnect(const std::string& args);
-    void cmdLook(const std::string& args);
-    void cmdMove(const std::string& args);
-    void cmdChat(const std::string& args);
-    void cmdTake(const std::string& args);
-    void cmdInventory(const std::string& args);
-    void cmdDrop(const std::string& args);
-    void cmdTalk(const std::string& args);
-    void cmdAttack(const std::string& args);
-    void cmdStatus(const std::string& args);
-    void cmdQuest(const std::string& args);
-    void cmdQuests(const std::string& args);
-    void cmdWho(const std::string& args);
-    void cmdGroup(const std::string& args);
-    void cmdQuit();
+  std::mutex queueMutex;
+  std::queue<std::string> incomingMessages;
+
+  void listenToServer();
+  void handleLine(const std::string &line);
 };

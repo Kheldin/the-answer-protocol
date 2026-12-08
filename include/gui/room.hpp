@@ -1,21 +1,19 @@
 #pragma once
 #include "raylib.h"
-#include <unordered_map>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
+// A room's background and walls (hitboxes from data/world.json)
 class Room {
 public:
-    Room(std::unordered_map<std::string, Texture2D> room_textures,
-         std::vector<Rectangle> room_hitboxes);
-         
-    ~Room() = default;
-    
-    void draw();
-    
-    std::vector<Rectangle> getHitboxes() { return hitboxes; }
+  Room(std::unordered_map<std::string, Texture2D> room_textures,
+       std::vector<Rectangle> room_hitboxes);
+
+  void draw() const;
+  const std::vector<Rectangle> &getHitboxes() const { return hitboxes; }
 
 private:
-    std::unordered_map<std::string, Texture2D> textures {};
-    std::vector<Rectangle> hitboxes {};
+  std::unordered_map<std::string, Texture2D> textures{};
+  std::vector<Rectangle> hitboxes{};
 };

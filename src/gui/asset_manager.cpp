@@ -21,14 +21,18 @@ void AssetManager::LoadAll(const std::string &jsonPath) {
     const auto &ui = data["assets"]["ui"];
     if (ui.contains("buttons"))
       buttonsTexture = LoadTexture(ui["buttons"].asString().c_str());
-    if (ui.contains("shop"))
-      shop_texture = LoadTexture(ui["shop"].asString().c_str());
     if (ui.contains("fight_bg"))
       fightTexture = LoadTexture(ui["fight_bg"].asString().c_str());
     if (ui.contains("fight_left"))
       left_fightTexture = LoadTexture(ui["fight_left"].asString().c_str());
     if (ui.contains("fight_right"))
       right_fightTexture = LoadTexture(ui["fight_right"].asString().c_str());
+    if (ui.contains("bench"))
+      benchTexture = LoadTexture(ui["bench"].asString().c_str());
+    if (ui.contains("squats"))
+      squatsTexture = LoadTexture(ui["squats"].asString().c_str());
+    if (ui.contains("sprint"))
+      sprintTexture = LoadTexture(ui["sprint"].asString().c_str());
   }
 
   if (data.contains("items")) {
@@ -41,20 +45,12 @@ void AssetManager::LoadAll(const std::string &jsonPath) {
                     itemJson["type"].asString("CONSUMABLE"),
                     itemJson["value"].asInt(10), tex};
       _itemsById[id] = meta;
-
-      if (id == "whey")
-        wheyTexture = tex;
-      else if (id == "creatine")
-        creatineTexture = tex;
-      else if (id == "testo")
-        testoTexture = tex;
-      else if (id == "supplements")
-        supplementsTexture = tex;
     }
   }
 
   if (data.contains("npcs")) {
     for (const auto &[id, npcJson] : data["npcs"].asObject()) {
+      _npcNames[id] = npcJson["name"].asString(id);
       if (npcJson["role"].asString() != "enemy")
         continue;
       _enemiesById[id] = EnemyMeta{id, npcJson["name"].asString(id),
@@ -126,6 +122,11 @@ const ItemMeta *AssetManager::getItemMeta(const std::string &idOrName) const {
   return nullptr;
 }
 
+std::string AssetManager::getNpcName(const std::string &id) const {
+  auto it = _npcNames.find(id);
+  return (it != _npcNames.end()) ? it->second : id;
+}
+
 const EnemyMeta *AssetManager::getEnemyMeta(const std::string &id) const {
   auto it = _enemiesById.find(id);
   return (it != _enemiesById.end()) ? &it->second : nullptr;
@@ -176,12 +177,12 @@ void AssetManager::UnloadAll() {
     }
   };
   safeUnload(buttonsTexture);
-  safeUnload(shop_texture);
   safeUnload(fightTexture);
   safeUnload(left_fightTexture);
   safeUnload(right_fightTexture);
-  safeUnload(wheyTexture);
-  safeUnload(creatineTexture);
-  safeUnload(testoTexture);
-  safeUnload(supplementsTexture);
+  safeUnload(benchTexture);
+  safeUnload(squatsTexture);
+  safeUnload(sprintTexture);
+  for (auto &[_, meta] : _itemsById)
+    safeUnload(meta.texture);
 }

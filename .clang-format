@@ -1,0 +1,3 @@
+# Code style: LLVM (clang-format), checked by make lint, applied by make format
+---
+BasedOnStyle: LLVM

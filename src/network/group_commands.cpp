@@ -173,6 +173,7 @@ void Server::remove_from_group(Client &client) {
   if (group.leader_fd == client.fd) {
     group.leader_fd = *group.members_fd.begin();
   }
-  broadcast(std::format("EVT GROUP LEAVE {}\n", client.player.username),
-            [&](const Client &other) { return other.player.group == group.id; });
+  broadcast(
+      std::format("EVT GROUP LEAVE {}\n", client.player.username),
+      [&](const Client &other) { return other.player.group == group.id; });
 }
