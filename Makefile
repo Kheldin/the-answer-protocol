@@ -10,7 +10,15 @@ CXX         = clang++
 NLOHMANN_DIR ?= $(HOME)/.brew/opt/nlohmann-json
 NLOHMANN_INC := $(if $(wildcard $(NLOHMANN_DIR)/include),-I$(NLOHMANN_DIR)/include)
 CXXFLAGS    = -stdlib=libc++ -Wall -Wextra -Werror -g3 -std=c++23 -MMD -MP -Iinclude $(NLOHMANN_INC) -pthread
-GUIFLAGS		= -lraylib -lGL -lm -lpthread -ldl -lrt -lX11 
+# raylib: same idea, default Homebrew in $(HOME). Its static library is used
+# when present: Homebrew's libraylib.so needs a newer glibc than the school
+# machines have, while the .a links against the system's one. Otherwise the
+# system -lraylib is used.
+RAYLIB_DIR  ?= $(HOME)/.brew/opt/raylib
+RAYLIB_INC  := $(if $(wildcard $(RAYLIB_DIR)/include),-I$(RAYLIB_DIR)/include)
+RAYLIB_LIB  := $(or $(wildcard $(RAYLIB_DIR)/lib/libraylib.a),-lraylib)
+CXXFLAGS    += $(RAYLIB_INC)
+GUIFLAGS		= $(RAYLIB_LIB) -lGL -lm -lpthread -ldl -lrt -lX11
 
 OBJ_DIR     = obj
 
@@ -41,6 +49,11 @@ $(OBJ_DIR)/%.o: %.cpp Makefile
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
+# Dependencies: nlohmann-json (server) and raylib (GUI), through Homebrew
+install:
+	@command -v brew >/dev/null 2>&1 || { echo "Homebrew not found: install nlohmann-json and raylib, then run make NLOHMANN_DIR=<prefix> RAYLIB_DIR=<prefix>"; exit 1; }
+	brew install nlohmann-json raylib
+
 run-server: $(SERVER_NAME)
 	# ./$(SERVER_NAME)
 	valgrind -s --leak-check=full --show-leak-kinds=all --track-fds=yes ./$(SERVER_NAME) 
@@ -61,4 +74,4 @@ re: fclean all
 
 -include $(DEPS)
 
-.PHONY: all clean fclean re run-server run-cli run-gui
+.PHONY: all install clean fclean re run-server run-client run-client-gui

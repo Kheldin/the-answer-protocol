@@ -1,6 +1,7 @@
 #pragma once
 #include "player.hpp"
 #include "utils/logger.hpp"
+#include <nlohmann/json.hpp>
 #include <functional>
 #include <netinet/in.h>
 #include <poll.h>
@@ -25,6 +26,7 @@ enum class ConState { Disconnected, Connected, Authenticated, Terminated };
 struct Fight {
   std::string npc_id{}; // empty when not fighting
   int npc_hp{};
+  bool riposte{}; // set by DEFEND: the next ATTACK deals 50% more damage
 };
 
 // A quest the player accepted (data in world.json "quests")
@@ -129,6 +131,12 @@ private:
   void look(Client &client, Command &command);
   void status(Client &client, Command &command);
   void attack(Client &client, Command &command);
+  void defend(Client &client, Command &command);
+  void flee(Client &client, Command &command);
+  const nlohmann::json *current_enemy(const Client &client);
+  void finish_combat_round(Client &client, int damage, int taken,
+                           std::string_view status);
+  void change_room(Client &client, std::string destination);
   void quest(Client &client, Command &command);
   void quests(Client &client, Command &command);
   void advance_quests(Client &client, std::string_view type,
