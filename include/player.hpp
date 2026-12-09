@@ -6,7 +6,7 @@
 class Player {
 public:
   Player() = default;
-  Player(const std::string &name, int maxEnergy = 100);
+  Player(std::string name, int maxEnergy = 100);
 
   std::string username{};
   std::string group{};
@@ -30,6 +30,8 @@ public:
   void consumeEnergy(int amount);
   void restoreEnergy(int amount);
   void addXp(int amount);
+  // XP needed to reach the next level (getXp() restarts at 0 on level up)
+  int xpForNextLevel() const { return _level * 100; }
 
 private:
   int _energy{100};
@@ -37,6 +39,4 @@ private:
   int _level{1};
   int _xp{0};
   int _bonusDamage{0};
-
-  int xpForNextLevel() const { return _level * 100; }
 };

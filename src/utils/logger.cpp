@@ -96,11 +96,11 @@ void Logger::event(LogLevel level, std::string_view event,
   nlohmann::ordered_json entry{
       {"ts", timestamp}, {"level", name}, {"event", event}};
   if (fields.is_object()) {
-    for (auto &[key, value] : fields.items()) {
+    for (const auto &[key, value] : fields.items()) {
       if (key == "ts" || key == "level" || key == "event") {
         continue; // reserved: a field must not hide the entry's own data
       }
-      entry[key] = std::move(value);
+      entry[key] = value;
     }
   }
   // One line per entry, flushed so that `tail -f logfile` is live. At the

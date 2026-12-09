@@ -37,9 +37,11 @@ void AssetManager::LoadAll(const std::string &jsonPath) {
       Texture2D tex =
           texPath.empty() ? Texture2D{} : LoadTexture(texPath.c_str());
 
-      ItemMeta meta{id, itemJson["name"].asString(id),
-                    itemJson["type"].asString("CONSUMABLE"),
-                    itemJson["value"].asInt(10), tex};
+      ItemMeta meta{.id = id,
+                    .name = itemJson["name"].asString(id),
+                    .type = itemJson["type"].asString("CONSUMABLE"),
+                    .value = itemJson["value"].asInt(10),
+                    .texture = tex};
       _itemsById[id] = meta;
 
       if (id == "whey")
@@ -57,9 +59,11 @@ void AssetManager::LoadAll(const std::string &jsonPath) {
     for (const auto &[id, npcJson] : data["npcs"].asObject()) {
       if (npcJson["role"].asString() != "enemy")
         continue;
-      _enemiesById[id] = EnemyMeta{id, npcJson["name"].asString(id),
-                                   npcJson["stats"]["hp"].asInt(1),
-                                   npcJson["stats"]["damage"].asInt(0)};
+      _enemiesById[id] =
+          EnemyMeta{.id = id,
+                    .name = npcJson["name"].asString(id),
+                    .hp = npcJson["stats"]["hp"].asInt(1),
+                    .damage = npcJson["stats"]["damage"].asInt(0)};
     }
   }
 
@@ -113,7 +117,7 @@ const ItemMeta *AssetManager::getItemMeta(const std::string &idOrName) const {
     return &it->second;
 
   std::string clean = idOrName;
-  if (clean.rfind("item.", 0) == 0)
+  if (clean.starts_with("item."))
     clean = clean.substr(5);
   it = _itemsById.find(clean);
   if (it != _itemsById.end())

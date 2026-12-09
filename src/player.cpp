@@ -1,31 +1,30 @@
 #include "player.hpp"
 #include <algorithm>
+#include <utility>
 
-Player::Player(const std::string& name, int maxEnergy)
-    : username(name),
-      _energy(maxEnergy),
-      _maxEnergy(maxEnergy),
-      _level(1),
-      _xp(0),
-      _bonusDamage(0) {}
+Player::Player(std::string name, int maxEnergy)
+    : username(std::move(name)), _energy(maxEnergy), _maxEnergy(maxEnergy) {}
 
 void Player::consumeEnergy(int amount) {
-    if (amount <= 0) return;
-    _energy = std::max(0, _energy - amount);
+  if (amount <= 0)
+    return;
+  _energy = std::max(0, _energy - amount);
 }
 
 void Player::restoreEnergy(int amount) {
-    if (amount < 0) return;
-    _energy = std::min(_maxEnergy, _energy + amount);
+  if (amount < 0)
+    return;
+  _energy = std::min(_maxEnergy, _energy + amount);
 }
 
 void Player::addXp(int amount) {
-    if (amount <= 0) return;
-    _xp += amount;
+  if (amount <= 0)
+    return;
+  _xp += amount;
 
-    while (_xp >= xpForNextLevel()) {
-        _xp -= xpForNextLevel();
-        _level++;
-        _maxEnergy += 10;
-    }
+  while (_xp >= xpForNextLevel()) {
+    _xp -= xpForNextLevel();
+    _level++;
+    _maxEnergy += 10;
+  }
 }

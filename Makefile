@@ -22,7 +22,8 @@ GUIFLAGS		= $(RAYLIB_LIB) -lGL -lm -lpthread -ldl -lrt -lX11
 
 OBJ_DIR     = obj
 
-SERVER_SRCS = src/network/server.cpp src/utils/logger.cpp src/network/server_commands.cpp src/utils/utils.cpp src/network/group_commands.cpp src/player.cpp
+SERVER_SRCS = src/network/server.cpp src/utils/logger.cpp src/network/server_commands.cpp src/utils/utils.cpp src/network/group_commands.cpp src/player.cpp \
+			  src/network/world_check.cpp
 CLI_SRCS    = src/cli/cli_client.cpp src/cli/cli_main.cpp
 GUI_SRCS	= src/gui/client_gui.cpp src/gui/asset_manager.cpp src/gui/button.cpp \
 			  src/gui/room.cpp src/gui/inventory.cpp src/gui/item.cpp src/gui/quest.cpp \
@@ -33,6 +34,16 @@ SERVER_OBJS = $(SERVER_SRCS:%.cpp=$(OBJ_DIR)/%.o)
 CLI_OBJS    = $(CLI_SRCS:%.cpp=$(OBJ_DIR)/%.o)
 GUI_OBJS    = $(GUI_SRCS:%.cpp=$(OBJ_DIR)/%.o)
 DEPS        = $(SERVER_OBJS:.o=.d) $(CLI_OBJS:.o=.d) $(GUI_OBJS:.o=.d)
+
+# clang-format and clang-tidy: from the PATH, otherwise Homebrew's llvm
+LLVM_BIN     ?= $(HOME)/.brew/opt/llvm/bin
+CLANG_FORMAT ?= $(or $(shell command -v clang-format 2>/dev/null),$(LLVM_BIN)/clang-format)
+CLANG_TIDY   ?= $(or $(shell command -v clang-tidy 2>/dev/null),$(LLVM_BIN)/clang-tidy)
+LINT_SRCS    = $(sort $(SERVER_SRCS) $(CLI_SRCS) $(GUI_SRCS))
+STYLE_FILES  = $(LINT_SRCS) $(sort $(wildcard include/*.hpp include/*/*.hpp))
+LINT_FLAGS   = $(filter-out -MMD -MP -g3,$(CXXFLAGS))
+TIDY_TARGETS = $(LINT_SRCS:%=tidy/%)
+NPROC        := $(shell nproc 2>/dev/null || echo 4)
 
 all: $(SERVER_NAME) $(CLI_NAME) $(GUI_NAME)
 
@@ -49,14 +60,17 @@ $(OBJ_DIR)/%.o: %.cpp Makefile
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-# Dependencies: nlohmann-json (server) and raylib (GUI), through Homebrew
+# Dependencies through Homebrew: nlohmann-json (server), raylib (GUI) and
+# llvm (clang-format and clang-tidy, for lint and format)
 install:
-	@command -v brew >/dev/null 2>&1 || { echo "Homebrew not found: install nlohmann-json and raylib, then run make NLOHMANN_DIR=<prefix> RAYLIB_DIR=<prefix>"; exit 1; }
-	brew install nlohmann-json raylib
+	@command -v brew >/dev/null 2>&1 || { echo "Homebrew not found: install nlohmann-json, raylib and llvm, then run make NLOHMANN_DIR=<prefix> RAYLIB_DIR=<prefix> LLVM_BIN=<prefix>/bin"; exit 1; }
+	brew install nlohmann-json raylib llvm
 
 run-server: $(SERVER_NAME)
-	# ./$(SERVER_NAME)
-	valgrind -s --leak-check=full --show-leak-kinds=all --track-fds=yes ./$(SERVER_NAME) 
+	./$(SERVER_NAME)
+
+run-server-valgrind: $(SERVER_NAME)
+	valgrind -s --leak-check=full --show-leak-kinds=all --track-fds=yes ./$(SERVER_NAME)
 
 run-client: $(CLI_NAME)
 	./$(CLI_NAME)
@@ -72,6 +86,21 @@ fclean: clean
 
 re: fclean all
 
+# Style: .clang-format (LLVM style) and .clang-tidy, on every built source and
+# every header. lint changes nothing and fails on any problem; format rewrites
+# the files in the clang-format style.
+lint:
+	$(CLANG_FORMAT) --dry-run --Werror $(STYLE_FILES)
+	@$(MAKE) --no-print-directory -j$(NPROC) $(TIDY_TARGETS)
+
+# One clang-tidy per source, run in parallel by lint
+$(TIDY_TARGETS): tidy/%:
+	@echo "clang-tidy $*"
+	@$(CLANG_TIDY) --quiet $* -- $(LINT_FLAGS) 2>/dev/null
+
+format:
+	$(CLANG_FORMAT) -i $(STYLE_FILES)
+
 -include $(DEPS)
 
-.PHONY: all install clean fclean re run-server run-client run-client-gui
+.PHONY: all install clean fclean re run-server run-server-valgrind run-client run-client-gui lint format $(TIDY_TARGETS)

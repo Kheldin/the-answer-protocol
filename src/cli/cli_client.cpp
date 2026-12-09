@@ -1,198 +1,241 @@
 #include "cli/cli.hpp"
 #include <arpa/inet.h>
+#include <cctype>
+#include <cerrno>
+#include <charconv>
+#include <cstring>
 #include <iostream>
-#include <sstream>
+#include <poll.h>
+#include <string>
+#include <string_view>
 #include <sys/socket.h>
 #include <unistd.h>
 
-Cli::Cli(const std::string &ip, int port) {
-  fd = socket(AF_INET, SOCK_STREAM, 0);
-  if (fd == -1) {
-    std::cerr << "Error: socket creation failed.\n";
-    isRunning = false;
-    return;
-  }
+namespace {
 
+constexpr std::string_view HELP{
+    "Commands are sent to the server exactly as typed (RFC 42TAP), in any "
+    "case:\n"
+    "  CONNECT <username>              WHO\n"
+    "  LOOK                            MOVE <direction>\n"
+    "  CHAT <GLOBAL|ROOM|GROUP> <msg>  INVENTORY\n"
+    "  TAKE <item>                     DROP <item>\n"
+    "  TALK <npc>                      ATTACK <npc>\n"
+    "  STATUS                          QUEST <npc>\n"
+    "  QUESTS                          QUIT\n"
+    "  GROUP CREATE | GROUP INVITE <player> | GROUP JOIN <leader> | "
+    "GROUP LEAVE\n"
+    "This server also has DEFEND and FLEE during a fight.\n"
+    "Local commands (not sent): help, exit (leave without QUIT).\n"};
+
+// Case-insensitive (ASCII) comparison of a local command
+bool is_local(std::string_view line, std::string_view command) {
+  if (line.size() != command.size()) {
+    return false;
+  }
+  for (std::size_t i{0}; i < line.size(); ++i) {
+    if (std::tolower(static_cast<unsigned char>(line[i])) != command[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Both ends of the CLI are a terminal (not a pipe or a file)
+bool on_terminal() {
+  return ::isatty(STDIN_FILENO) != 0 && ::isatty(STDOUT_FILENO) != 0;
+}
+
+} // namespace
+
+std::optional<int> parse_port(std::string_view text) {
+  int port{};
+  const char *end{text.data() + text.size()};
+  // The size is given by `end`: from_chars needs no terminating NUL
+  // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
+  const auto [last, error]{std::from_chars(text.data(), end, port)};
+  if (text.empty() || error != std::errc{} || last != end || port < 1 ||
+      port > 65535) {
+    return std::nullopt;
+  }
+  return port;
+}
+
+Cli::Cli(const std::string &ip, int port, bool interactive)
+    : interactive{interactive}, tty{interactive && on_terminal()} {
   sockaddr_in serverAddr{};
   serverAddr.sin_family = AF_INET;
-  serverAddr.sin_port = htons(port);
-  inet_pton(AF_INET, ip.c_str(), &serverAddr.sin_addr);
-
-  if (connect(fd, (struct sockaddr *)&serverAddr, sizeof(serverAddr)) == -1) {
-    std::cerr
-        << "Error: connection to server failed.\nTry make-server before.\n";
-    close(fd);
-    fd = -1;
-    isRunning = false;
-  } else {
-    std::cout << "Connected to server " << ip << ":" << port << "\n";
-    listenerThread = std::thread(&Cli::listenToServer, this);
+  serverAddr.sin_port = htons(static_cast<uint16_t>(port));
+  if (::inet_pton(AF_INET, ip.c_str(), &serverAddr.sin_addr) != 1) {
+    std::cerr << "Error: invalid IPv4 address '" << ip << "'.\n";
+    return;
   }
+  fd = ::socket(AF_INET, SOCK_STREAM, 0);
+  if (fd == -1) {
+    std::cerr << "Error: socket creation failed: " << std::strerror(errno)
+              << "\n";
+    return;
+  }
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): socket API
+  if (::connect(fd, reinterpret_cast<sockaddr *>(&serverAddr),
+                sizeof(serverAddr)) == -1) {
+    std::cerr << "Error: cannot connect to " << ip << ":" << port << " ("
+              << std::strerror(errno)
+              << "). Is the server running (make run-server)?\n";
+    ::close(fd);
+    fd = -1;
+    return;
+  }
+  isRunning = true;
+  if (interactive) {
+    std::cout << "Connected to " << ip << ":" << port
+              << ". Type help for the commands, exit to leave.\n";
+  }
+  listenerThread = std::thread(&Cli::listenToServer, this);
 }
 
 Cli::~Cli() {
   isRunning = false;
   if (fd != -1) {
-    shutdown(fd, SHUT_RDWR);
-    close(fd);
-    fd = -1;
+    // Wakes the listener up from recv(); the fd is closed only once it has
+    // stopped, so it never reads a reused descriptor.
+    ::shutdown(fd, SHUT_RDWR);
   }
   if (listenerThread.joinable()) {
     listenerThread.join();
   }
+  if (fd != -1) {
+    ::close(fd);
+  }
 }
 
+// Reads the keyboard without blocking on it: poll() wakes up regularly, so
+// the CLI stops as soon as the server closes the connection (after QUIT).
 void Cli::run() {
-  std::string input;
+  std::string pending{}; // typed bytes not yet ending a line
+  prompt();
   while (isRunning) {
-    std::cout << "> " << std::flush;
-    if (!std::getline(std::cin, input))
+    pollfd input{.fd = STDIN_FILENO, .events = POLLIN, .revents = 0};
+    const int ready{::poll(&input, 1, 100)};
+    if (ready < 0 && errno != EINTR) {
       break;
-
-    if (!input.empty()) {
-      parseCommand(input);
     }
+    if (ready <= 0) {
+      continue;
+    }
+    char buffer[1024];
+    const ssize_t bytes{::read(STDIN_FILENO, buffer, sizeof(buffer))};
+    if (bytes <= 0) { // end of input (Ctrl+D)
+      break;
+    }
+    pending.append(buffer, static_cast<std::size_t>(bytes));
+    std::size_t end{};
+    while (isRunning && (end = pending.find('\n')) != std::string::npos) {
+      std::string line{pending.substr(0, end)};
+      pending.erase(0, end + 1);
+      if (line.ends_with('\r')) {
+        line.pop_back();
+      }
+      handleInput(line);
+    }
+  }
+  if (tty) {
+    std::cout << "\n";
+  }
+}
+
+void Cli::handleInput(const std::string &line) {
+  if (is_local(line, "exit")) {
+    isRunning = false;
+    return;
+  }
+  if (is_local(line, "help")) {
+    const std::scoped_lock lock(outputMutex);
+    std::cout << HELP;
+  } else if (!line.empty()) {
+    sendToServer(line);
+  }
+  prompt();
+}
+
+void Cli::prompt() {
+  if (tty) {
+    const std::scoped_lock lock(outputMutex);
+    std::cout << "> " << std::flush;
   }
 }
 
 bool Cli::popReceivedMessage(std::string &outMsg) {
-  std::lock_guard<std::mutex> lock(queueMutex);
-  if (incomingMessages.empty())
+  const std::scoped_lock lock(queueMutex);
+  if (incomingMessages.empty()) {
     return false;
-  outMsg = incomingMessages.front();
+  }
+  outMsg = std::move(incomingMessages.front());
   incomingMessages.pop();
   return true;
 }
 
-void Cli::parseCommand(const std::string &input) {
-  std::istringstream iss(input);
-  std::string cmd;
-  iss >> cmd;
-
-  std::string args;
-  std::getline(iss >> std::ws, args);
-  if (cmd == "CONNECT")
-    cmdConnect(args);
-  else if (cmd == "look")
-    cmdLook(args);
-  else if (cmd == "MOVE")
-    cmdMove(args);
-  else if (cmd == "chat")
-    cmdChat(args);
-  else if (cmd == "take")
-    cmdTake(args);
-  else if (cmd == "inventory")
-    cmdInventory(args);
-  else if (cmd == "drop")
-    cmdDrop(args);
-  else if (cmd == "talk")
-    cmdTalk(args);
-  else if (cmd == "attack")
-    cmdAttack(args);
-  else if (cmd == "status")
-    cmdStatus(args);
-  else if (cmd == "quest")
-    cmdQuest(args);
-  else if (cmd == "quests")
-    cmdQuests(args);
-  else if (cmd == "WHO")
-    cmdWho(args);
-  else if (cmd == "GROUP")
-    cmdGroup(args);
-  else if (cmd == "QUIT" || cmd == "exit")
-    cmdQuit();
-  else {
-    std::cout << "<" << cmd << ">" << "Unknown command.\n";
+void Cli::sendToServer(const std::string &msg) {
+  if (fd == -1) {
+    return;
+  }
+  const std::string packet{msg + "\n"};
+  std::size_t sent{0};
+  while (sent < packet.size()) { // send() may take only part of it
+    const ssize_t bytes{
+        ::send(fd, packet.data() + sent, packet.size() - sent, MSG_NOSIGNAL)};
+    if (bytes < 0 && errno == EINTR) {
+      continue;
+    }
+    if (bytes <= 0) {
+      isRunning = false;
+      return;
+    }
+    sent += static_cast<std::size_t>(bytes);
   }
 }
 
-void Cli::sendToServer(const std::string &msg) {
-  if (fd != -1) {
-    std::string packet = msg + "\n";
-    send(fd, packet.data(), packet.size(), MSG_NOSIGNAL);
+// One line from the server: printed by the CLI, queued for the GUI.
+void Cli::receiveLine(std::string line) {
+  if (line.ends_with('\r')) {
+    line.pop_back();
+  }
+  if (interactive) {
+    const std::scoped_lock lock(outputMutex);
+    if (tty) { // replace the prompt, then show it again below the line
+      std::cout << "\r\033[2K" << line << "\n> " << std::flush;
+    } else {
+      std::cout << line << "\n" << std::flush;
+    }
+    return;
+  }
+  if (!line.empty()) {
+    const std::scoped_lock lock(queueMutex);
+    incomingMessages.push(std::move(line));
   }
 }
 
 void Cli::listenToServer() {
   char buffer[1024];
   while (isRunning) {
-    int bytesReceived = recv(fd, buffer, sizeof(buffer) - 1, 0);
-
-    if (bytesReceived > 0) {
-      buffer[bytesReceived] = '\0';
-      std::cout << "\r\033[2K" << buffer << "> " << std::flush;
-
-      std::lock_guard<std::mutex> lock(queueMutex);
-      recvBuffer += buffer;
-      size_t pos;
-      while ((pos = recvBuffer.find('\n')) != std::string::npos) {
-        std::string line = recvBuffer.substr(0, pos);
-        if (!line.empty() && line.back() == '\r')
-          line.pop_back();
-        if (!line.empty())
-          incomingMessages.push(line);
-        recvBuffer.erase(0, pos + 1);
-      }
-    } else {
-      isRunning = false;
+    const ssize_t bytes{::recv(fd, buffer, sizeof(buffer), 0)};
+    if (bytes < 0 && errno == EINTR) {
+      continue;
+    }
+    if (bytes <= 0) {
       break;
     }
+    recvBuffer.append(buffer, static_cast<std::size_t>(bytes));
+    std::size_t end{};
+    while ((end = recvBuffer.find('\n')) != std::string::npos) {
+      receiveLine(recvBuffer.substr(0, end));
+      recvBuffer.erase(0, end + 1);
+    }
   }
-}
-
-void Cli::cmdConnect(const std::string &args) {
-  sendToServer("CONNECT " + args);
-}
-void Cli::cmdLook(const std::string &args) {
-  sendToServer(args.empty() ? "LOOK" : "LOOK " + args);
-}
-void Cli::cmdMove(const std::string &args) {
-  if (!args.empty())
-    sendToServer("MOVE " + args);
-}
-void Cli::cmdChat(const std::string &args) {
-  if (!args.empty())
-    sendToServer("CHAT " + args);
-}
-void Cli::cmdTake(const std::string &args) {
-  if (!args.empty())
-    sendToServer("TAKE " + args);
-}
-void Cli::cmdInventory(const std::string &args) {
-  (void)args;
-  sendToServer("INVENTORY");
-}
-void Cli::cmdDrop(const std::string &args) {
-  if (!args.empty())
-    sendToServer("DROP " + args);
-}
-void Cli::cmdTalk(const std::string &args) {
-  if (!args.empty())
-    sendToServer("TALK " + args);
-}
-void Cli::cmdAttack(const std::string &args) {
-  if (!args.empty())
-    sendToServer("ATTACK " + args);
-}
-void Cli::cmdStatus(const std::string &args) {
-  (void)args;
-  sendToServer("STATUS");
-}
-void Cli::cmdQuest(const std::string &args) {
-  sendToServer(args.empty() ? "QUEST" : "QUEST " + args);
-}
-void Cli::cmdQuests(const std::string &args) {
-  (void)args;
-  sendToServer("QUESTS");
-}
-void Cli::cmdWho(const std::string &args) {
-  (void)args;
-  sendToServer("WHO");
-}
-void Cli::cmdGroup(const std::string &args) {
-  sendToServer(args.empty() ? "GROUP" : "GROUP " + args);
-}
-void Cli::cmdQuit() {
-  sendToServer("QUIT");
+  if (interactive && isRunning) { // closed by the server, not by exit
+    const std::scoped_lock lock(outputMutex);
+    std::cout << (tty ? "\r\033[2K" : "") << "Disconnected from the server.\n"
+              << std::flush;
+  }
   isRunning = false;
 }

@@ -1,5 +1,6 @@
 #include "gui/world_controller.hpp"
 #include "gui/ui_font.hpp"
+#include <algorithm>
 
 void WorldController::Init(AssetManager &manager, int screenWidth,
                            int screenHeight) {
@@ -54,10 +55,13 @@ void WorldController::Init(AssetManager &manager, int screenWidth,
 
   float initW = ((float)_currentGuy.width / 2.0f) * _scale;
   float initH = (float)_currentGuy.height * _scale;
-  _destRec = {screenWidth / 2.0f, screenHeight / 2.0f, initW, initH};
+  _destRec = {.x = screenWidth / 2.0f,
+              .y = screenHeight / 2.0f,
+              .width = initW,
+              .height = initH};
 }
 
-Rectangle WorldController::GetFeetHitbox(float x, float y) const {
+Rectangle WorldController::GetFeetHitbox(float x, float y) {
   return {x + 5.0f, y + 172.0f, 70.0f, 20.0f};
 }
 
@@ -240,11 +244,9 @@ void WorldController::Update(int screenWidth, int screenHeight,
 
     auto checkWall = [&](float nx, float ny) {
       Rectangle future = GetFeetHitbox(nx, ny);
-      for (const Rectangle &wall : hitboxes) {
-        if (CheckCollisionRecs(future, wall))
-          return true;
-      }
-      return false;
+      return std::ranges::any_of(hitboxes, [&](const Rectangle &wall) {
+        return CheckCollisionRecs(future, wall);
+      });
     };
 
     if (IsKeyDown(KEY_RIGHT)) {
@@ -396,7 +398,6 @@ void WorldController::HandleRoomTransitions() {
       _currentRoom = Rooms::Cardio;
       _destRec.x = 1650;
       _destRec.y = 240; // y = 270 put the feet on the wall at y = 446
-      
     }
     if (_destRec.y < 160 && _destRec.x > 1550 && _destRec.x < 1750) {
       _currentRoom = Rooms::Sauna;

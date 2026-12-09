@@ -22,12 +22,20 @@ Requirements: `clang++` with `libc++` and C++23,
 [raylib](https://www.raylib.com/) for the GUI only.
 
 ```sh
-make install             # installs nlohmann-json and raylib with Homebrew
+make install             # installs nlohmann-json, raylib and llvm with Homebrew
 make server.out          # or: make (builds all three)
-./server.out             # listens on port 8080
+make run-server          # ./server.out, listens on port 8080
+make run-server-valgrind # the same under valgrind (leaks, fds)
 ./cli.out [IP PORT]      # defaults: 127.0.0.1 8080
 ./gui.out [IP [PORT [USERNAME]]]
+make lint                # clang-format check + clang-tidy, fails on any problem
+make format              # rewrites the sources in the .clang-format style
 ```
+
+The CLI sends each line exactly as typed (RFC syntax, any case) and prints
+every server line as it arrives, events included. `help` lists the commands
+and `exit` leaves; neither is sent. The GUI uses the same connection class.
+An invalid port is refused with a message by both clients.
 
 If a dependency is not installed system-wide, point the Makefile at it:
 `make NLOHMANN_DIR=/path/to/nlohmann-json RAYLIB_DIR=/path/to/raylib`. By
@@ -62,6 +70,32 @@ quests) is kept in memory.
 | `quests[]` | `id`, `description`, `type`, `target`, `giver`, `reward_xp`, optional `count` |
 
 Players start in `reception`.
+
+**Checked at startup.** The server checks the whole file before it opens its
+port, and refuses to start if anything is wrong. Each problem is logged as a
+`world_invalid` entry (see [Server logging](#server-logging)) with its place
+in the file, so all of them can be fixed in one go:
+
+```json
+{"ts":"…","level":"ERROR","event":"world_invalid","file":"data/world.json","problem":"unknown room \"gym\"","where":"rooms.pool.exits.west"}
+```
+
+The checks:
+
+- the file is valid JSON, and every field the server reads has the right type;
+- the `reception` room exists;
+- every exit leads to an existing room;
+- every NPC and item listed in a room exists, and an item is in at most one
+  room (items are unique);
+- an NPC with the role `enemy` has `stats.hp` (at least 1) and
+  `stats.damage` (at least 0);
+- quests have a unique `id`, a `type` of `TALK`, `TAKE` or `ATTACK`, a giver
+  NPC found in a room, and a target that can be reached: an NPC in a room
+  (an enemy for `ATTACK`), or an item in a room for `TAKE`; `reward_xp` is at
+  least 0 and `count` at least 1.
+
+The server then exits with status 1. Because of this check, commands never
+meet a broken world while the server runs.
 
 ## Protocol implementation notes
 
@@ -100,7 +134,8 @@ Choices made where the RFC leaves room:
 - **Combat extensions** (see [Combat system](#combat-system-rfc-611)): the
   commands `DEFEND` and `FLEE`, the event `EVT ROOM COMBAT`, the
   `damage_taken`, `respawn` and `respawn_hp` fields of combat replies, and the
-  `target` and `target_hp` fields of `STATUS` during a fight. The RFC leaves
+  `level`, `xp` and `xp_next` fields of `STATUS`, and its `target` and
+  `target_hp` fields during a fight. The RFC leaves
   combat to implementers (section 6.1.1) and suggests such commands.
 
 ### Error codes
@@ -121,7 +156,7 @@ Codes added by this implementation:
 | 403 | `NOT_INVITED` | `GROUP JOIN` without an invitation |
 | 407 | `NOT_IN_COMBAT` | `DEFEND` or `FLEE` outside a fight |
 | 500 | `UNKNOWN_COMMAND` | Unknown command, missing or extra argument, line too long, or not valid UTF-8 |
-| 902 | `DATA_LOAD_FAILED` | `data/world.json` could not be loaded (9xx: system errors, RFC 7.3) |
+| 902 | `INTERNAL_ERROR` | A command failed on a server error (9xx: system errors, RFC 7.3). Logged as `command_failed`; the server goes on serving everyone, and the next commands are handled as usual |
 
 ## Groups
 
@@ -215,7 +250,7 @@ something without leaving the player unable to play.
   Iron Challenger do not share its HP. This avoids one player stealing
   another's victory.
 - `STATUS` reports `"status":"combat"` during a fight, with the enemy and its
-  HP: `{"hp":85,"max_hp":100,"status":"combat","target":"sparring_partner","target_hp":65}`.
+  HP: `{"hp":85,"max_hp":100,"status":"combat","level":1,"xp":0,"xp_next":100,"target":"sparring_partner","target_hp":65}`.
   Otherwise it reports `healthy` (`ko` is reserved for 0 HP, which respawning
   prevents).
 
@@ -230,7 +265,9 @@ The server log records every round: player, enemy, result, damage dealt and
 taken, and both HP.
 
 **Experience.** Reaching `level × 100` XP gives a level, which raises the
-maximum HP by 10 (current HP is not refilled).
+maximum HP by 10 (current HP is not refilled). XP restarts from 0 at each
+level. `STATUS` shows the progression: `level`, `xp` (earned in the current
+level) and `xp_next` (the XP that gives the next level, `level × 100`).
 
 **Status effects.** None besides the riposte of `DEFEND`, which lasts one
 round. Boosters (`bonus_damage`) are the planned lasting effect, once items
@@ -313,11 +350,14 @@ the log: only their size is.
 
 | `event` | Level | Fields | When |
 |---|---|---|---|
+| `world_loaded` | INFO | `file`, `rooms`, `npcs`, `items`, `quests` | `data/world.json` passed the startup check |
+| `world_invalid` | ERROR | `file`, `where` (path in the file, absent for the whole file), `problem` | One problem of `data/world.json`; the server then exits without listening |
 | `server_started` | INFO | `port` | The server listens |
 | `client_connected` | INFO | `fd`, `ip` | A connection is accepted |
 | `client_disconnected` | INFO | `fd`, `ip`, `player`, `room`, `items_dropped` | A connection ends (QUIT, closed socket, error) |
 | `command` | INFO | `fd`, `ip`, `player`, `command`, `args` | Every command received, before it runs |
 | `command_rejected` | WARNING | `fd`, `ip`, `player`, `reason` (`unknown_command`, `invalid_utf8`, `line_too_long`), `command` or `bytes` | A line answered with `ERR 500` before reaching a command |
+| `command_failed` | ERROR | `fd`, `ip`, `player`, `command`, `args`, `error` | A command threw: the client gets `ERR 902 INTERNAL_ERROR`, the other players are not affected |
 | `response` | INFO (ERROR for 9xx) | `fd`, `ip`, `player`, `reply`, `error_code` for an `ERR` | Every reply sent to a client |
 | `event_sent` | INFO | `text`, `recipients` | Every `EVT` line, with the number of players who received it |
 

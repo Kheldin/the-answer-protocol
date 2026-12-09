@@ -3,8 +3,8 @@
 #include "utils/logger.hpp"
 #include <chrono>
 #include <functional>
-#include <nlohmann/json.hpp>
 #include <netinet/in.h>
+#include <nlohmann/json.hpp>
 #include <poll.h>
 #include <string>
 #include <string_view>
@@ -16,7 +16,8 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#define BUFFER_SIZE 1023 // 1023 "effective" bytes to keep the 1024th for the \0
+// 1023 "effective" bytes to keep the 1024th for the \0
+constexpr std::size_t BUFFER_SIZE{1023};
 
 constexpr int MAX_CLIENTS_IN_QUEUE{5};
 static constexpr std::string_view not_in_group{"ERR 401 NOT_IN_GROUP\n"};
@@ -70,9 +71,8 @@ constexpr std::chrono::seconds RAPID_WINDOW{60};
 
 class Client {
 public:
-  explicit Client(int p_fd, std::string p_ipv4) {
-    fd = p_fd;
-    ipv4 = p_ipv4;
+  explicit Client(int p_fd, std::string p_ipv4)
+      : fd{p_fd}, ipv4{std::move(p_ipv4)} {
     buffer.reserve(BUFFER_SIZE);
   }
   // Client(const Client &) = delete;
@@ -83,7 +83,7 @@ public:
   std::string ipv4{};
   std::string buffer{};
   bool discarding_line{false}; // skipping the rest of a too-long line
-  RateWindow commands_rate{};   // command flooding detection
+  RateWindow commands_rate{};  // command flooding detection
   ConState state{ConState::Connected};
   Player player{};
   Fight fight{};
@@ -113,8 +113,8 @@ public:
   }
   std::string_view type{};
   std::string_view payload{};
-  std::string_view extract_command_type(std::string_view line);
-  std::string_view extract_command_payload(std::string_view line);
+  static std::string_view extract_command_type(std::string_view line);
+  static std::string_view extract_command_payload(std::string_view line);
 
 private:
 };
@@ -123,6 +123,11 @@ class Server {
 public:
   explicit Server();
   ~Server();
+  // Owns the sockets: never copied or moved
+  Server(const Server &) = delete;
+  Server &operator=(const Server &) = delete;
+  Server(Server &&) = delete;
+  Server &operator=(Server &&) = delete;
   void start_listening();
   void run();
   std::vector<pollfd> clients_poll{};
@@ -135,6 +140,9 @@ public:
   std::unordered_map<std::string, RateWindow> connections_rate{};
 
 private:
+  void validate_world();
+  void report_command_failure(Client &client, const Command &command,
+                              std::string_view error);
   void check_command_flood(Client &client);
   void log_world(std::string_view event, const Client &client,
                  nlohmann::json fields);
@@ -173,7 +181,7 @@ private:
   void attack(Client &client, Command &command);
   void defend(Client &client, Command &command);
   void flee(Client &client, Command &command);
-  const nlohmann::json *current_enemy(const Client &client);
+  static const nlohmann::json *current_enemy(const Client &client);
   void finish_combat_round(Client &client, int damage, int taken,
                            std::string_view status);
   void change_room(Client &client, std::string destination);
