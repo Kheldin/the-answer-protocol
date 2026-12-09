@@ -42,8 +42,14 @@ private:
   void handleJsonResponse(const std::string &jsonStr);
   static Rooms parseProtocolRoom(const std::string &roomName);
 
-  int _screenWidth{800};
-  int _screenHeight{450};
+  void setupCanvas(int windowWidth, int windowHeight);
+  void drawScene();
+
+  // Every position in the game is in canvas pixels, whatever the screen
+  int _screenWidth{VIRTUAL_WIDTH};
+  int _screenHeight{VIRTUAL_HEIGHT};
+  RenderTexture2D _canvas{};
+  Rectangle _canvasDest{}; // where the canvas is drawn on the real screen
   bool _shouldQuit{false};
   bool _showQuitConfirm{false};
   bool _showLogs{false};

@@ -30,8 +30,7 @@ int run_client(int argc, char **argv) {
     app.Update(GetFrameTime());
 
     BeginDrawing();
-    ClearBackground(WHITE);
-    app.Draw();
+    app.Draw(); // clears the screen itself
     EndDrawing();
   }
 

@@ -4,6 +4,13 @@
 #include "gui/item.hpp"
 #include "raylib.h"
 
+// The GUI was calibrated on a 1920x1080 screen: the walls (world.json
+// "hitboxes"), buttons, spawn points and room exits are in those pixels. The
+// game is drawn on a canvas of this size, then scaled to the real screen, so
+// they line up on any monitor.
+constexpr int VIRTUAL_WIDTH{1920};
+constexpr int VIRTUAL_HEIGHT{1080};
+
 enum class Rooms {
   Reception,
   LockerRoom,

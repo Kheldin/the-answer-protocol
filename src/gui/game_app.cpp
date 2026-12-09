@@ -18,16 +18,17 @@ bool GameApp::Init(const std::string &ip, int port,
   _player = Player(username, 100);
 
   SetConfigFlags(FLAG_WINDOW_TOPMOST | FLAG_WINDOW_UNDECORATED);
-  InitWindow(_screenWidth, _screenHeight, "TAP - Gym Adventure");
+  InitWindow(800, 450, "TAP - Gym Adventure");
   UiFont::Init();
   SetExitKey(KEY_NULL);
 
-  int monitor = GetCurrentMonitor();
-  _screenWidth = GetMonitorWidth(monitor);
-  _screenHeight = GetMonitorHeight(monitor);
-  SetWindowSize(_screenWidth, _screenHeight);
+  const int monitor = GetCurrentMonitor();
+  const int windowWidth = GetMonitorWidth(monitor);
+  const int windowHeight = GetMonitorHeight(monitor);
+  SetWindowSize(windowWidth, windowHeight);
   ToggleFullscreen();
   SetTargetFPS(60);
+  setupCanvas(windowWidth, windowHeight);
 
   _manager.LoadAll();
   _inventory = std::make_unique<Inventory>(_manager);
@@ -53,7 +54,43 @@ void GameApp::Shutdown() {
   _cli.reset();
   _manager.UnloadAll();
   UiFont::Unload();
+  UnloadRenderTexture(_canvas);
   CloseWindow();
+}
+
+// The canvas keeps the 1920x1080 proportions: it fills the screen as much as
+// it can, centred, with black bars on a screen of another shape. The mouse
+// is mapped back to canvas pixels, so clicks match what is drawn.
+void GameApp::setupCanvas(int windowWidth, int windowHeight) {
+  _canvas = LoadRenderTexture(VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+  SetTextureFilter(_canvas.texture, TEXTURE_FILTER_BILINEAR);
+
+  const float scale =
+      std::min(static_cast<float>(windowWidth) / VIRTUAL_WIDTH,
+               static_cast<float>(windowHeight) / VIRTUAL_HEIGHT);
+  const float width = VIRTUAL_WIDTH * scale;
+  const float height = VIRTUAL_HEIGHT * scale;
+  _canvasDest = {.x = (static_cast<float>(windowWidth) - width) / 2.0f,
+                 .y = (static_cast<float>(windowHeight) - height) / 2.0f,
+                 .width = width,
+                 .height = height};
+  SetMouseOffset(-static_cast<int>(_canvasDest.x),
+                 -static_cast<int>(_canvasDest.y));
+  SetMouseScale(1.0f / scale, 1.0f / scale);
+}
+
+void GameApp::Draw() {
+  BeginTextureMode(_canvas);
+  ClearBackground(WHITE);
+  drawScene();
+  EndTextureMode();
+
+  ClearBackground(BLACK); // the bars around the canvas
+  // A render texture is stored upside down: flip it with a negative height
+  DrawTexturePro(_canvas.texture,
+                 {0.0f, 0.0f, static_cast<float>(VIRTUAL_WIDTH),
+                  -static_cast<float>(VIRTUAL_HEIGHT)},
+                 _canvasDest, {0.0f, 0.0f}, 0.0f, WHITE);
 }
 
 void GameApp::pushServerLog(const std::string &msg) {
@@ -485,7 +522,7 @@ void GameApp::Update(float dt) {
                 _lowEnergyTimer, sendCb);
 }
 
-void GameApp::Draw() {
+void GameApp::drawScene() {
   Rooms currentRoom = _world.GetCurrentRoom();
   Texture2D buttonTexture = _manager.getButtonsTextures();
 
