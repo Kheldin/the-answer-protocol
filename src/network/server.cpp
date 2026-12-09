@@ -7,6 +7,7 @@
 #include <cerrno>
 #include <csignal>
 #include <cstddef>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
@@ -22,14 +23,23 @@
 #include <system_error>
 #include <unistd.h>
 
-static constexpr std::array<std::string_view, 17> COMMANDS{
-    "CONNECT", "LOOK",   "QUIT",  "WHO",    "GROUP",  "MOVE",
-    "TALK",    "INVENTORY", "TAKE", "DROP", "STATUS", "ATTACK",
-    "QUEST",   "QUESTS", "CHAT", "DEFEND", "FLEE"};
+namespace {
 
+constexpr std::array<std::string_view, 17> COMMANDS{
+    "CONNECT", "LOOK",      "QUIT", "WHO",    "GROUP",  "MOVE",
+    "TALK",    "INVENTORY", "TAKE", "DROP",   "STATUS", "ATTACK",
+    "QUEST",   "QUESTS",    "CHAT", "DEFEND", "FLEE"};
+
+// Cleared by the SIGINT handler to stop the main loop
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
 std::atomic<bool> is_running{false};
 
+} // namespace
+
 Server::Server() {
+  // Before opening the socket: a broken world makes the constructor throw,
+  // and nothing is left to close.
+  validate_world();
   load_room_items();
   // AF_INET: IPv4 protocol
   // SOCK_STREAM: 2-way connection-based byte streams
@@ -53,7 +63,7 @@ Server::Server() {
   // INADDR_ANY: A wildcard.
   server_address.sin_addr.s_addr = INADDR_ANY;
   // Assign the Address to the socket.
-  if (bind(sockfd, (struct sockaddr *)&server_address,
+  if (bind(sockfd, reinterpret_cast<sockaddr *>(&server_address),
            sizeof(server_address)) == -1) {
     close(sockfd);
     throw std::runtime_error("bind() failed.");
@@ -64,7 +74,8 @@ Server::Server() {
   monitor.revents = 0;
   clients_poll.emplace_back(monitor);
   char buf[INET6_ADDRSTRLEN] = "";
-  ::getpeername(sockfd, (struct sockaddr *)&server_address, &addr_len);
+  ::getpeername(sockfd, reinterpret_cast<sockaddr *>(&server_address),
+                &addr_len);
   ::inet_ntop(AF_INET, &server_address.sin_addr, buf, sizeof(buf));
 
   add_client(monitor.fd, static_cast<std::string>(buf));
@@ -74,9 +85,9 @@ Server::~Server() {
   errno = 0;
   for (pollfd sock : clients_poll) {
     if (close(sock.fd) == -1) {
-      std::println(std::cerr, "An error happended when closing fd {}.",
-                   sock.fd);
-      std::println(std::cerr, "{}", strerror(errno));
+      // NOLINTNEXTLINE(modernize-use-std-print): std::println may throw here
+      std::fprintf(stderr, "An error happened when closing fd %d: %s\n",
+                   sock.fd, std::strerror(errno));
     }
   }
 }
@@ -104,21 +115,20 @@ void Server::remove_client(int fd) {
   // A username is only set by a successful CONNECT (the state may already
   // be Terminated after QUIT).
   const bool was_playing{!player.username.empty()};
-  std::vector<std::string> &room{room_items[player.room]};
-  room.insert(room.end(), player.inventory.begin(), player.inventory.end());
+  const std::string username{player.username};
+  const std::string room{player.room};
+  std::vector<std::string> &items{room_items[room]};
+  items.insert(items.end(), player.inventory.begin(), player.inventory.end());
   player.inventory.clear();
   if (!player.group.empty()) {
     remove_from_group(clients.at(fd)); // sends EVT GROUP LEAVE
   }
-  if (was_playing) {
-    const std::string room{player.room};
-    broadcast(std::format("EVT ROOM PRESENCE LEAVE {}\n", player.username),
-              [&](const Client &other) {
-                return other.fd != fd && other.player.room == room;
-              });
-  }
+  // The player is gone before the others are told: no event can reach the
+  // leaving connection, and the count no longer includes it.
   clients.erase(fd);
   if (was_playing) {
+    broadcast(std::format("EVT ROOM PRESENCE LEAVE {}\n", username),
+              [&](const Client &other) { return other.player.room == room; });
     broadcast(std::format("EVT STATS players={}\n", count_players()),
               [](const Client &) { return true; });
   }
@@ -140,11 +150,12 @@ void Server::accept_new_client() {
   errno = 0;
 
   // struct that represent IPv4 adresses
-  struct sockaddr_in client_addr;
+  struct sockaddr_in client_addr{};
   socklen_t addr_len = sizeof(client_addr);
 
   int clientSocket{accept(clients_poll.at(0).fd,
-                          (struct sockaddr *)&client_addr, &addr_len)};
+                          reinterpret_cast<sockaddr *>(&client_addr),
+                          &addr_len)};
   if (clientSocket == -1) {
     const int err = errno;
     logger.log(LogLevel::Critical,
@@ -159,7 +170,8 @@ void Server::accept_new_client() {
   clients_poll.emplace_back(pollstruct);
 
   char buf[INET6_ADDRSTRLEN] = "";
-  ::getpeername(clientSocket, (struct sockaddr *)&client_addr, &addr_len);
+  ::getpeername(clientSocket, reinterpret_cast<sockaddr *>(&client_addr),
+                &addr_len);
   ::inet_ntop(AF_INET, &client_addr.sin_addr, buf, sizeof(buf));
   std::string ipv4{buf};
   add_client(clientSocket, ipv4);
@@ -254,6 +266,22 @@ void Server::check_rapid_connections(const std::string &ip) {
   }
 }
 
+// A command that threw: the client gets ERR 902 (9xx: the server's fault,
+// RFC 7.3), the log gets the command and the error.
+void Server::report_command_failure(Client &client, const Command &command,
+                                    std::string_view error) {
+  nlohmann::json fields{{"fd", client.fd}, {"ip", client.ipv4}};
+  if (!client.player.username.empty()) {
+    fields["player"] = client.player.username;
+  }
+  fields["command"] = command.type;
+  fields["args"] = command.payload;
+  fields["error"] = error;
+  logger.event(LogLevel::Error, "command_failed", std::move(fields));
+  static constexpr std::string_view internal_error{"ERR 902 INTERNAL_ERROR\n"};
+  send_msg(client, internal_error);
+}
+
 // A line answered with ERR 500 before reaching a command handler
 void Server::log_rejected_line(const Client &client, std::string_view reason,
                                nlohmann::json details) {
@@ -315,7 +343,15 @@ void Server::process_msg(Client &client) {
     fields["command"] = command.type;
     fields["args"] = command.payload;
     logger.event(LogLevel::Info, "command", std::move(fields));
-    dispatch_command(client, command);
+    // A bug in one command must not stop the server for every player: the
+    // command fails alone, and the next lines are still handled.
+    try {
+      dispatch_command(client, command);
+    } catch (const std::exception &e) {
+      report_command_failure(client, command, e.what());
+    } catch (...) {
+      report_command_failure(client, command, "unknown exception");
+    }
   }
   // No newline in a full buffer: the line is too long. Reject it once and
   // ignore the rest of it until its newline arrives.
@@ -340,7 +376,8 @@ bool Server::receive_msg(int fd) {
   check = ::recv(clients.at(fd).fd, buffer, sizeof(buffer), MSG_DONTWAIT);
   if (check == 0) {
     return (false);
-  } else if (check < 0) {
+  }
+  if (check < 0) {
     // We have to check these errors even if check event with poll() because of
     // spurious wakeup
     if (errno == EWOULDBLOCK || errno == EAGAIN) {
@@ -349,10 +386,9 @@ bool Server::receive_msg(int fd) {
     logger.event(LogLevel::Error, "recv_failed",
                  {{"fd", fd}, {"error", std::strerror(errno)}});
     return (false);
-  } else {
-    client.buffer.append(buffer, check);
-    process_msg(clients.at(fd));
   }
+  client.buffer.append(buffer, check);
+  process_msg(clients.at(fd));
   return (client.state != ConState::Terminated);
 }
 
@@ -412,29 +448,35 @@ void Server::run() {
   }
 }
 
-void handle_sigint(int) {
+namespace {
+void handle_sigint(int /*signal*/) {
   is_running = false;
   const char *msg = "\nCTRL+C CAPTURED: Stopping the server cleanly.\n";
   write(STDOUT_FILENO, msg, strlen(msg));
 }
+} // namespace
 
-int main(void) {
+int main() {
   // Handle CTRL+C
-  struct sigaction sa;
-  memset(&sa, 0, sizeof(sa));
+  struct sigaction sa{};
   sa.sa_handler = &handle_sigint;
   sigfillset(&sa.sa_mask);
   if (sigaction(SIGINT, &sa, nullptr) == -1) {
-    std::cerr << "sigaction error" << "\n";
+    std::fputs("sigaction error\n", stderr);
     return (EXIT_FAILURE);
   }
+  // Nothing may escape main(): errors are printed with C stdio, which does
+  // not throw.
   try {
     Server server{};
     server.start_listening();
     server.run();
     return (EXIT_SUCCESS);
-  } catch (std::exception &e) {
-    std::println(std::cerr, "A standard exception was caught, with message:{} ",
-                 e.what());
+  } catch (const std::exception &e) {
+    // NOLINTNEXTLINE(modernize-use-std-print): std::println may throw here
+    std::fprintf(stderr, "Error: %s\n", e.what());
+  } catch (...) {
+    std::fputs("Error: unknown exception\n", stderr);
   }
+  return (EXIT_FAILURE);
 }

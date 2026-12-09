@@ -10,8 +10,7 @@
 #include <unordered_map>
 
 namespace {
-static constexpr std::string_view already_in_group{
-    "ERR 402 ALREADY_IN_GROUP\n"};
+constexpr std::string_view already_in_group{"ERR 402 ALREADY_IN_GROUP\n"};
 } // namespace
 
 // Every reply to a client goes through here, so every reply is logged
@@ -173,6 +172,7 @@ void Server::remove_from_group(Client &client) {
   if (group.leader_fd == client.fd) {
     group.leader_fd = *group.members_fd.begin();
   }
-  broadcast(std::format("EVT GROUP LEAVE {}\n", client.player.username),
-            [&](const Client &other) { return other.player.group == group.id; });
+  broadcast(
+      std::format("EVT GROUP LEAVE {}\n", client.player.username),
+      [&](const Client &other) { return other.player.group == group.id; });
 }

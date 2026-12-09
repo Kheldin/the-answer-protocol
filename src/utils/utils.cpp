@@ -1,3 +1,4 @@
+#include "utils/utils.hpp"
 #include <algorithm>
 #include <cctype>
 #include <string_view>
@@ -12,8 +13,8 @@ bool has_only_alpha(std::string_view s) {
   if (s.empty()) {
     return (false);
   }
-  return std::all_of(s.begin(), s.end(),
-                     [](unsigned char c) { return std::isalpha(c) != 0; });
+  return std::ranges::all_of(
+      s, [](unsigned char c) { return std::isalpha(c) != 0; });
 }
 
 bool iequals(std::string_view a, std::string_view b) {
@@ -65,7 +66,8 @@ bool is_valid_utf8(std::string_view s) {
     if (byte < 0x80) { // 0xxxxxxx: ASCII, one byte, always valid
       ++i;
       continue;
-    } else if ((byte & 0xE0) == 0xC0) { // 110xxxxx: keep the 5 low bits
+    }
+    if ((byte & 0xE0) == 0xC0) { // 110xxxxx: keep the 5 low bits
       length = 2, code = byte & 0x1F, min = 0x80;
     } else if ((byte & 0xF0) == 0xE0) { // 1110xxxx: keep the 4 low bits
       length = 3, code = byte & 0x0F, min = 0x800;

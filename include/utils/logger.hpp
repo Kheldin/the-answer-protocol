@@ -19,6 +19,10 @@ class Logger {
 public:
   explicit Logger(const std::filesystem::path &filename);
   ~Logger() { m_logFile.close(); }
+  Logger(const Logger &) = delete;
+  Logger &operator=(const Logger &) = delete;
+  Logger(Logger &&) = delete;
+  Logger &operator=(Logger &&) = delete;
 
   // An entry of type `event`, with its own fields.
   void event(LogLevel level, std::string_view event,
