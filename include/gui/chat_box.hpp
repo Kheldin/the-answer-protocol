@@ -24,6 +24,22 @@ public:
                   const std::string &text, Color color = WHITE);
   void AddSystemMessage(const std::string &text);
   bool IsFocused() const { return _isFocused; }
+  ChatTab GetActiveTab() const { return _activeTab; }
+  std::string GetChatChannel() const {
+    if (_activeTab == ChatTab::ROOM)
+      return "ROOM";
+    if (_activeTab == ChatTab::GROUP)
+      return "GROUP";
+    return "GLOBAL";
+  }
+  void CycleChatTab() {
+    if (_activeTab == ChatTab::GLOBAL)
+      _activeTab = ChatTab::ROOM;
+    else if (_activeTab == ChatTab::ROOM)
+      _activeTab = ChatTab::GROUP;
+    else
+      _activeTab = ChatTab::GLOBAL;
+  }
   // Open the input with `text` already typed (e.g. "/GROUP ")
   void StartInput(const std::string &text) {
     _isFocused = true;

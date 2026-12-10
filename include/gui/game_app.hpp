@@ -101,7 +101,6 @@ private:
   std::string _serverRoom{"reception"};    // the room of the last MOVE sent
   std::vector<std::string> _roomInfoLines; // exits, NPCs, items (LOOK)
   bool _askedFirstQuest{false};
-  std::string _chatChannel{"GLOBAL"};
   int _roomPlayersCount{1};
   int _serverPlayersCount{1};
   std::vector<std::string> _roomNpcIds;

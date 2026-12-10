@@ -413,14 +413,14 @@ void WorldController::HandleRoomTransitions() {
       _destRec.x = 180;
       _destRec.y = 230;
     }
-    _scale = 0.8f;
-    break;
-  case Rooms::Massage:
-    if (_destRec.y < 160 && _destRec.x > 150 && _destRec.x < 270) {
+    if (_destRec.y > 900 && _destRec.x > 800 && _destRec.x < 1000) {
       _currentRoom = Rooms::Cardio;
       _destRec.x = 1650;
       _destRec.y = 240; // y = 270 put the feet on the wall at y = 446
     }
+    _scale = 0.8f;
+    break;
+  case Rooms::Massage:
     if (_destRec.y < 160 && _destRec.x > 1550 && _destRec.x < 1750) {
       _currentRoom = Rooms::Sauna;
       _destRec.x = 180;
@@ -435,9 +435,9 @@ void WorldController::HandleRoomTransitions() {
       _destRec.y = 180;
     }
     if (_destRec.y < 160 && _destRec.x > 1650 && _destRec.x < 1850) {
-      _currentRoom = Rooms::Massage;
-      _destRec.x = 180;
-      _destRec.y = 250;
+      _currentRoom = Rooms::Sauna;
+      _destRec.x = 900;
+      _destRec.y = 850;
     }
     _scale = 0.6f;
     break;
@@ -509,42 +509,6 @@ void WorldController::DrawRoom(int screenWidth, int screenHeight) const {
     _parking->draw();
     _partnerButton->Draw(_buttonsTex, _bframeWidth, _bframeHeight, _cropOffset);
     break;
-  }
-  Room *activeRoom = nullptr;
-  switch (_currentRoom) {
-  case Rooms::Reception:
-    activeRoom = _reception.get();
-    break;
-  case Rooms::LockerRoom:
-    activeRoom = _lockerRoom.get();
-    break;
-  case Rooms::Muscu:
-    activeRoom = _muscu.get();
-    break;
-  case Rooms::Cardio:
-    activeRoom = _cardio.get();
-    break;
-  case Rooms::Pool:
-    activeRoom = _pool.get();
-    break;
-  case Rooms::Climbing:
-    activeRoom = _climbing.get();
-    break;
-  case Rooms::Sauna:
-    activeRoom = _sauna.get();
-    break;
-  case Rooms::Massage:
-    activeRoom = _massage.get();
-    break;
-  case Rooms::Parking:
-    activeRoom = _parking.get();
-    break;
-  }
-  if (activeRoom) {
-    for (Rectangle hb : activeRoom->getHitboxes()) {
-      DrawRectangleRec(hb, Fade(RED, 0.35f));
-      DrawRectangleLinesEx(hb, 2.0f, RED);
-    }
   }
 }
 
