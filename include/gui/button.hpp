@@ -16,6 +16,8 @@ public:
 
   bool getIsTalking() const { return isTalking; }
   void setIsTalking(bool state) { isTalking = state; }
+  // The NPC's words, as the server gives them (TALK)
+  void setDialogText(std::string text) { dialogText = std::move(text); }
 
 private:
   Rectangle bounds;
