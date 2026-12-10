@@ -819,6 +819,14 @@ void Server::quest(Client &client, Command &command) {
   if (offered == nullptr) {
     offered = accept_next_quest(client, npc_id);
     status = "available";
+    // Completed at once if the player already held what it asks for
+    if (offered != nullptr) {
+      const auto taken{std::ranges::find(
+          client.quests, offered->value("id", ""), &QuestProgress::id)};
+      if (taken != client.quests.end() && taken->completed) {
+        status = "completed";
+      }
+    }
   }
   if (offered == nullptr) {
     send_msg(client, no_quest);
@@ -852,9 +860,49 @@ const json *Server::accept_next_quest(Client &client,
     client.quests.push_back(
         {.id = id, .progress = 0, .goal = candidate.value("count", 1)});
     log_world("quest_accepted", client, {{"quest", id}, {"npc", giver}});
+
+    // A quest to obtain an item the player already holds (bought or taken
+    // before the quest was given) counts those items at once.
+    const int held{held_for_quest(client, candidate)};
+    if (held > 0) {
+      QuestProgress &quest{client.quests.back()};
+      quest.progress = std::min(held, quest.goal);
+      log_world(
+          "quest_progress", client,
+          {{"quest", id}, {"progress", quest.progress}, {"goal", quest.goal}});
+      if (quest.progress >= quest.goal) {
+        finish_quest(client, quest, candidate);
+        accept_next_quest(client, giver); // `quest` is not used after this
+      }
+    }
     return &candidate;
   }
   return nullptr;
+}
+
+// How many items of the inventory a TAKE or BUY quest accepts: its target
+// item (TAKE), or items from the stock of its target vendor (BUY).
+int Server::held_for_quest(const Client &client, const json &quest) const {
+  const std::string type{quest.value("type", "")};
+  const std::string target{quest.value("target", "")};
+  return static_cast<int>(std::ranges::count_if(
+      client.player.inventory, [&](const std::string &item) {
+        if (type == "TAKE") {
+          return item == target;
+        }
+        const auto home{item_home.find(item)};
+        return type == "BUY" && home != item_home.end() &&
+               home->second.vendor == target;
+      }));
+}
+
+// Mark a quest completed and give its reward
+void Server::finish_quest(Client &client, QuestProgress &quest,
+                          const json &data) {
+  quest.completed = true;
+  client.player.addXp(data.value("reward_xp", 0));
+  log_world("quest_completed", client,
+            {{"quest", quest.id}, {"reward_xp", data.value("reward_xp", 0)}});
 }
 
 void Server::quests(Client &client, Command &command) {
@@ -897,11 +945,7 @@ void Server::advance_quests(Client &client, std::string_view type,
                {"progress", quest.progress},
                {"goal", quest.goal}});
     if (quest.progress >= quest.goal) {
-      quest.completed = true;
-      client.player.addXp(data->value("reward_xp", 0));
-      log_world(
-          "quest_completed", client,
-          {{"quest", quest.id}, {"reward_xp", data->value("reward_xp", 0)}});
+      finish_quest(client, quest, *data);
       givers.push_back(data->value("giver", ""));
     }
   }

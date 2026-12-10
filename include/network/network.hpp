@@ -201,6 +201,9 @@ private:
                       std::string_view target);
   const nlohmann::json *accept_next_quest(Client &client,
                                           const std::string &giver);
+  int held_for_quest(const Client &client, const nlohmann::json &quest) const;
+  void finish_quest(Client &client, QuestProgress &quest,
+                    const nlohmann::json &data);
   void take(Client &client, Command &command);
   void drop(Client &client, Command &command);
   void use(Client &client, Command &command);

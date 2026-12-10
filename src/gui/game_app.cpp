@@ -389,7 +389,9 @@ void GameApp::handleReply(const PendingCommand &command,
 void GameApp::handleError(const std::string &keyword, const std::string &line) {
   // QUEST is sent at each talk with a quest giver: having no quest left is
   // not worth a message
-  if (!(keyword == "QUEST" && line.starts_with("ERR 406")))
+  if (keyword == "BUY" && line.starts_with("ERR 404"))
+    _chatBox.AddSystemMessage("The vendor has none left (" + line + ")");
+  else if (!(keyword == "QUEST" && line.starts_with("ERR 406")))
     _chatBox.AddSystemMessage("Erreur serveur : " + line);
 
   if (keyword == "ATTACK" || keyword == "DEFEND" || keyword == "FLEE") {
