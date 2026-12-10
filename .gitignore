@@ -1,13 +1,14 @@
 # Prerequisites
 *.d
 
-<<<<<<< HEAD
-# logfile
+# Runtime logs
 logfile
 
+# Local subject and compliance notes
+en.subject.pdf
+TAP-subject-compliance.docx
+
 # Executables
-=======
->>>>>>> gui
 gui.out
 server.out
 cli.out
