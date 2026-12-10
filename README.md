@@ -337,6 +337,9 @@ matching action advances it by one:
 
 The goal is 1 unless the quest sets `count`. Only actions done **after**
 accepting the quest count, so a quest always comes from its giver first.
+One exception: a `TAKE` or `BUY` quest counts the matching items the player
+already holds when it is given (an item taken or bought too early is not
+lost for the quest, and the vendor may have none left).
 Progress is shown by `QUESTS` as `"progress":"0/1"`.
 
 **Completion.** Automatic: once the goal is reached, the quest is marked
