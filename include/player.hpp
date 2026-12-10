@@ -32,6 +32,13 @@ public:
   void addXp(int amount);
   // XP needed to reach the next level (getXp() restarts at 0 on level up)
   int xpForNextLevel() const { return _level * 100; }
+  // The GUI shows the server's numbers (STATUS)
+  void setStats(int energy, int maxEnergy, int level, int xp) {
+    _energy = energy;
+    _maxEnergy = maxEnergy;
+    _level = level;
+    _xp = xp;
+  }
 
 private:
   int _energy{100};

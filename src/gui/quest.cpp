@@ -31,3 +31,8 @@ int Quest::getCurrentProgress() const { return _currentProgress; }
 int Quest::getTargetProgress() const { return _targetProgress; }
 QuestStatus Quest::getStatus() const { return _status; }
 bool Quest::isCompleted() const { return _status == QuestStatus::COMPLETED; }
+void Quest::setState(QuestStatus status, int current, int target) {
+  _status = status;
+  _targetProgress = std::max(1, target);
+  _currentProgress = std::clamp(current, 0, _targetProgress);
+}

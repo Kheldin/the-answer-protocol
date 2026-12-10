@@ -14,6 +14,11 @@ public:
   static void DrawRemotePlayers(const std::vector<RemotePlayer> &players,
                                 Rooms currentRoom, Texture2D tex, float scale);
 
+  // The room the server describes (LOOK): name, description, then `lines`
+  // (exits, NPCs, items). Just above the controls box.
+  static void DrawRoomInfo(int screenHeight, const std::string &title,
+                           const std::string &description,
+                           const std::vector<std::string> &lines);
   static void DrawServerStats(int screenWidth, int roomPlayersCount,
                               int serverPlayersCount,
                               const std::string &activeChannel);

@@ -12,10 +12,8 @@
 #include <cstring>
 #include <exception>
 #include <format>
-#include <iostream>
 #include <netinet/in.h>
 #include <poll.h>
-#include <print>
 #include <string>
 #include <string_view>
 #include <sys/poll.h>
@@ -25,10 +23,11 @@
 
 namespace {
 
-constexpr std::array<std::string_view, 17> COMMANDS{
-    "CONNECT", "LOOK",      "QUIT", "WHO",    "GROUP",  "MOVE",
-    "TALK",    "INVENTORY", "TAKE", "DROP",   "STATUS", "ATTACK",
-    "QUEST",   "QUESTS",    "CHAT", "DEFEND", "FLEE"};
+// The RFC commands, then this server's extensions (README)
+constexpr std::array<std::string_view, 21> COMMANDS{
+    "CONNECT",   "LOOK",   "QUIT", "WHO",    "GROUP",  "MOVE",  "TALK",
+    "INVENTORY", "TAKE",   "DROP", "STATUS", "ATTACK", "QUEST", "QUESTS",
+    "CHAT",      "DEFEND", "FLEE", "USE",    "BUY",    "TRAIN", "REST"};
 
 // Cleared by the SIGINT handler to stop the main loop
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)

@@ -107,6 +107,7 @@ public:
   const std::vector<Rectangle> &
   getHitboxesForRoom(const std::string &roomId) const;
   const EnemyMeta *getEnemyMeta(const std::string &id) const;
+  std::string getNpcName(const std::string &id) const;
 
 private:
   std::unordered_map<std::string, Texture2D> player_textures{};
@@ -151,6 +152,7 @@ private:
 
   std::unordered_map<std::string, ItemMeta> _itemsById{};
   std::unordered_map<std::string, EnemyMeta> _enemiesById{};
+  std::unordered_map<std::string, std::string> _npcNames{};
   std::unordered_map<std::string, std::vector<Rectangle>> _roomHitboxes{};
   std::vector<Rectangle> _emptyHitboxes{};
 };

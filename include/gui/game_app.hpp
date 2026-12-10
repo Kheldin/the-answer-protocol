@@ -11,9 +11,12 @@
 #include "player.hpp"
 #include "raylib.h"
 #include <deque>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
+
+class JsonValue;
 
 class GameApp {
 public:
@@ -37,10 +40,32 @@ private:
   std::string _roomDesc{"Hall principal de la salle de sport."};
   std::vector<std::string> _roomExits{"locker_room", "muscu", "parking"};
 
+  // A command sent to the server. The server answers commands in order, one
+  // OK or ERR line each (RFC): the oldest pending command is the one a reply
+  // answers. Events (EVT) answer nothing.
+  struct PendingCommand {
+    std::string text;
+    bool fromUser{false}; // its reply goes to the Logs tab
+  };
+
+  void sendCommand(const std::string &cmd, bool fromUser = false);
+  bool waitForReply(std::string &line, double seconds);
   void pollServerMessages();
   void pushServerLog(const std::string &msg);
-  void handleJsonResponse(const std::string &jsonStr);
+  void handleReply(const PendingCommand &command, const std::string &line);
+  void handleError(const std::string &keyword, const std::string &line);
+  void handleEvent(const std::string &line);
+  void handleLook(const JsonValue &j);
+  void handleInventory(const JsonValue &j);
+  void handleStatus(const JsonValue &j);
+  void handleQuests(const JsonValue &j);
+  void handleCombat(const JsonValue &j);
+  void handleTalk(const std::string &npc, const std::string &payload);
+  bool isMovePending() const;
+  std::string directionTo(const std::string &roomId) const;
+  std::string npcIdFor(const std::string &target) const;
   static Rooms parseProtocolRoom(const std::string &roomName);
+  static bool isKnownRoom(const std::string &roomName);
 
   void setupCanvas(int windowWidth, int windowHeight);
   void drawScene();
@@ -68,6 +93,14 @@ private:
   float _lowEnergyTimer{0.0f};
 
   std::deque<std::string> _serverLogs;
+  std::deque<PendingCommand> _pending;
+  std::deque<std::string> _earlyEvents; // received during the handshake
+  // room id -> its exits (direction -> room id), from LOOK: MOVE sends the
+  // direction of the exit, as the RFC does
+  std::map<std::string, std::map<std::string, std::string>> _knownExits;
+  std::string _serverRoom{"reception"};    // the room of the last MOVE sent
+  std::vector<std::string> _roomInfoLines; // exits, NPCs, items (LOOK)
+  bool _askedFirstQuest{false};
   std::string _chatChannel{"GLOBAL"};
   int _roomPlayersCount{1};
   int _serverPlayersCount{1};

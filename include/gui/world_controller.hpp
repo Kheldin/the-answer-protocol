@@ -30,9 +30,16 @@ public:
   }
 
   void Update(int screenWidth, int screenHeight, bool canInteract,
-              Player &player, Inventory &inventory, QuestLog &questLog,
-              MiniGames &miniGames, std::vector<WorldItem> &droppedItems,
-              float &lowEnergyTimer, const MiniGames::CommandCallback &sendCmd);
+              const Player &player, MiniGames &miniGames,
+              std::vector<WorldItem> &droppedItems, float &lowEnergyTimer,
+              const MiniGames::CommandCallback &sendCmd);
+
+  // The server says the player is in `room` (LOOK): go there if the screen
+  // shows another room, without sending MOVE.
+  void SyncRoom(Rooms room);
+  // Show the server's TALK reply in the NPC's dialog. False if no button
+  // of the screen is this NPC.
+  bool ShowNpcDialogue(const std::string &npcId, const std::string &text);
 
   void DrawRoom(int screenWidth, int screenHeight) const;
   void DrawPlayerAndDialogs(int screenWidth, int screenHeight, bool hidePlayer,

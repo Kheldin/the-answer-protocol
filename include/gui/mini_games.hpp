@@ -10,6 +10,16 @@
 
 enum class ExerciseType { NONE, BENCH, SQUATS, SPRINT };
 
+// The server's reply to ATTACK, DEFEND or FLEE
+struct CombatReply {
+  int attackerHp{-1}; // -1: unchanged (the server refused the command)
+  int targetHp{0};
+  int damage{0};
+  int taken{0};
+  std::string status; // "combat", "victory", "fled" or "defeat"
+  int respawnHp{-1};  // after a defeat
+};
+
 class MiniGames {
 public:
   using CommandCallback = std::function<void(const std::string &)>;
@@ -26,9 +36,15 @@ public:
   void OpenShop() { _isShopOpen = true; }
   void CloseShop() { _isShopOpen = false; }
 
-  bool TryStartExercise(ExerciseType type, const std::string &questId,
-                        Player &player);
-  bool TryStartFight(Player &player, const EnemyMeta &enemy);
+  // The animation of a machine: the caller sends TRAIN, and CancelExercise()
+  // stops it if the server refuses.
+  bool TryStartExercise(ExerciseType type);
+  void CancelExercise() { _activeExercise = ExerciseType::NONE; }
+  bool TryStartFight(const Player &player, const EnemyMeta &enemy);
+  // Every round is played by the server: these give its reply, or its
+  // refusal (ERR), to the fight on screen.
+  void OnCombatReply(const CombatReply &reply);
+  void OnCombatRefused();
   // True once after a defeat: the player must respawn in the reception
   bool ConsumeRespawn() {
     bool r = _respawnPending;
@@ -36,9 +52,7 @@ public:
     return r;
   }
 
-  void Update(float dt, Player &player, Inventory &inventory,
-              QuestLog &questLog, AssetManager &manager,
-              const CommandCallback &sendCmd);
+  void Update(float dt, Player &player, const CommandCallback &sendCmd);
   void Draw(int screenWidth, int screenHeight, const Player &player) const;
 
   static constexpr int EXERCISE_ENERGY_COST = 25;
@@ -46,8 +60,9 @@ public:
   static constexpr int BASE_DAMAGE = 35; // same as the server's ATTACK
 
 private:
-  // PLAYER_CHOICE: [1] ATTACK (QTE), [2] DEFEND, [3] FLEE. The player always
-  // acts first, then the enemy hits back (server rules, README "Combat").
+  // PLAYER_CHOICE: [1] ATTACK (QTE), [2] DEFEND, [3] FLEE. A hit QTE sends
+  // ATTACK, a missed one sends nothing; DEFEND and FLEE are sent as is. The
+  // server plays the round (README "Combat"); the screen shows its reply.
   enum class FightState {
     PLAYER_WAIT,
     PLAYER_CHOICE,
@@ -60,7 +75,8 @@ private:
   };
   enum class FightResult { NONE, VICTORY, FLED, DEFEAT };
 
-  void EnemyStrikes(Player &player, bool halfDamage);
+  enum class Action { NONE, ATTACK, DEFEND, FLEE };
+  void Send(Action action, const CommandCallback &sendCmd);
 
   // Shop
   Texture2D _shopTex{};
@@ -77,7 +93,6 @@ private:
   Texture2D _squatsTex{};
   Texture2D _sprintTex{};
   ExerciseType _activeExercise{ExerciseType::NONE};
-  std::string _pendingQuestId{};
   float _exerciseDuration{0.0f};
   float _exerciseSwap{0.0f};
   int _exerciseFrame{0};
@@ -91,9 +106,11 @@ private:
   bool _isFighting{false};
   int _npcEnergy{100};
   EnemyMeta _enemy{};
-  bool _riposte{false};     // after DEFEND: next hit deals x1.5
-  bool _halfCounter{false}; // DEFEND/FLEE: the enemy's hit is halved
+  bool _riposte{false}; // after DEFEND: next hit deals x1.5
   bool _fleeing{false};
+  bool _engaged{false}; // the server has started this fight (first ATTACK)
+  Action _awaiting{Action::NONE}; // sent, reply not received yet
+  CombatReply _reply{};
   int _lastDamage{0};
   int _lastTaken{0};
   FightResult _result{FightResult::NONE};

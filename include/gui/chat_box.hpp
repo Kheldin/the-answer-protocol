@@ -24,6 +24,11 @@ public:
                   const std::string &text, Color color = WHITE);
   void AddSystemMessage(const std::string &text);
   bool IsFocused() const { return _isFocused; }
+  // Open the input with `text` already typed (e.g. "/GROUP ")
+  void StartInput(const std::string &text) {
+    _isFocused = true;
+    _input = text;
+  }
 
 private:
   // Changed by a click on a tab, which Draw() handles
