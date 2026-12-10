@@ -147,3 +147,60 @@ void HudRenderer::DrawServerLogs(int screenWidth, int screenHeight,
     lineY += 20;
   }
 }
+// Above the controls box (clear of the doors), in the HUD's style. The
+// description is wrapped on word boundaries to the width of the box.
+void HudRenderer::DrawRoomInfo(int screenHeight, const std::string &title,
+                               const std::string &description,
+                               const std::vector<std::string> &lines) {
+  const int x = 20;
+  const int w = 300;
+  const int textW = w - 30;
+
+  std::vector<std::string> descLines;
+  std::string current;
+  std::string word;
+  auto flushWord = [&]() {
+    if (word.empty())
+      return;
+    std::string candidate = current.empty() ? word : current + " " + word;
+    if (!current.empty() && UiFont::Measure(candidate.c_str(), 14) > textW) {
+      descLines.push_back(current);
+      current = word;
+    } else {
+      current = candidate;
+    }
+    word.clear();
+  };
+  for (char c : description) {
+    if (c == ' ')
+      flushWord();
+    else
+      word.push_back(c);
+  }
+  flushWord();
+  if (!current.empty())
+    descLines.push_back(current);
+
+  const int h = 42 + (static_cast<int>(descLines.size()) * 18) +
+                (static_cast<int>(lines.size()) * 20);
+  const int y = screenHeight - 195 - 20 - 10 - h; // controls box: 195 high
+  DrawRectangleRounded({(float)x, (float)y, (float)w, (float)h}, 0.08f, 8,
+                       Fade(BLACK, 0.75f));
+  DrawRectangleRoundedLinesEx({(float)x, (float)y, (float)w, (float)h}, 0.08f,
+                              8, 1.5f, Fade(WHITE, 0.4f));
+
+  UiFont::Draw(title.c_str(), x + 15, y + 10, 20, YELLOW);
+  int lineY = y + 38;
+  for (const auto &line : descLines) {
+    UiFont::Draw(line.c_str(), x + 15, lineY, 14, LIGHTGRAY);
+    lineY += 18;
+  }
+  lineY += 4;
+  for (const auto &line : lines) {
+    std::string clipped = line;
+    while (clipped.size() > 4 && UiFont::Measure(clipped.c_str(), 15) > textW)
+      clipped = clipped.substr(0, clipped.size() - 4) + "...";
+    UiFont::Draw(clipped.c_str(), x + 15, lineY, 15, WHITE);
+    lineY += 20;
+  }
+}

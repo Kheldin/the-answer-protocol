@@ -25,7 +25,8 @@ constexpr std::string_view HELP{
     "  QUESTS                          QUIT\n"
     "  GROUP CREATE | GROUP INVITE <player> | GROUP JOIN <leader> | "
     "GROUP LEAVE\n"
-    "This server also has DEFEND and FLEE during a fight.\n"
+    "This server also has DEFEND and FLEE during a fight, and USE <item>,\n"
+    "BUY <item>, TRAIN <machine> and REST.\n"
     "Local commands (not sent): help, exit (leave without QUIT).\n"};
 
 // Case-insensitive (ASCII) comparison of a local command

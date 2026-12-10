@@ -139,6 +139,14 @@ void Server::dispatch_command(Client &client, Command &command) {
     take(client, command);
   } else if (command.type == "DROP") {
     drop(client, command);
+  } else if (command.type == "USE") {
+    use(client, command);
+  } else if (command.type == "BUY") {
+    buy(client, command);
+  } else if (command.type == "TRAIN") {
+    train(client, command);
+  } else if (command.type == "REST") {
+    rest(client, command);
   } else {
     send_unknown_command(client);
   }
@@ -340,12 +348,182 @@ void Server::inventory(Client &client, Command &command) {
   send_msg(client, res);
 }
 
+// The items of every room and every vendor's stock, as world.json places
+// them, and where each item belongs (a used item goes back there).
 void Server::load_room_items() {
   const json &world{world_data()};
   for (const auto &[room_id, room] : world["rooms"].items()) {
     room_items[room_id] =
         room.value("items", json::array()).get<std::vector<std::string>>();
+    for (const std::string &item : room_items[room_id]) {
+      item_home[item] = {.room = room_id, .vendor = ""};
+    }
   }
+  for (const auto &[npc_id, npc] :
+       world.value("npcs", json::object()).items()) {
+    if (!npc.contains("stock")) {
+      continue;
+    }
+    npc_stock[npc_id] = npc["stock"].get<std::vector<std::string>>();
+    for (const std::string &item : npc_stock[npc_id]) {
+      item_home[item] = {.room = "", .vendor = npc_id};
+    }
+  }
+}
+
+// Put a used item back where world.json placed it: items stay unique
+// (RFC 8.1) and the world never runs out of them.
+void Server::return_home(const std::string &item) {
+  const auto home{item_home.find(item)};
+  if (home == item_home.end()) {
+    return; // never: every item a player holds comes from world.json
+  }
+  if (home->second.vendor.empty()) {
+    room_items[home->second.room].push_back(item);
+  } else {
+    npc_stock[home->second.vendor].push_back(item);
+  }
+}
+
+// USE <item> (extension): use an item of the inventory, by id or display
+// name. A CONSUMABLE restores `value` HP; a BOOSTER raises the player's
+// damage bonus to `value` (boosters do not add up). The item is used up and
+// goes back to its place in world.json.
+void Server::use(Client &client, Command &command) {
+  static constexpr std::string_view not_held{"ERR 404 ITEM_NOT_IN_INVENTORY\n"};
+  static constexpr std::string_view not_usable{"ERR 408 ITEM_NOT_USABLE\n"};
+  if (command.payload.empty()) {
+    send_unknown_command(client);
+    return;
+  }
+  std::vector<std::string> &held{client.player.inventory};
+  auto item{find_item(held, command.payload)};
+  if (item == held.end()) {
+    send_msg(client, not_held);
+    return;
+  }
+  const json data =
+      world_data().value("items", json::object()).value(*item, json::object());
+  const std::string type{data.value("type", "")};
+  const int value{data.value("value", 0)};
+  Player &player{client.player};
+  if (type == "CONSUMABLE") {
+    player.restoreEnergy(value);
+  } else if (type == "BOOSTER") {
+    player.setBonusDamage(std::max(player.getBonusDamage(), value));
+  } else {
+    send_msg(client, not_usable);
+    return;
+  }
+  const std::string id{std::move(*item)};
+  held.erase(item);
+  return_home(id);
+  log_world("item_used", client,
+            {{"item", id},
+             {"hp", player.getEnergy()},
+             {"bonus_damage", player.getBonusDamage()}});
+  send_msg(client, std::format("OK used={}\n", id));
+}
+
+// BUY <item> (extension): get an item from the stock of a vendor NPC of the
+// room, by id or display name. There is no currency: the vendor hands out
+// its stock, and a used item comes back to it.
+void Server::buy(Client &client, Command &command) {
+  static constexpr std::string_view not_found{"ERR 404 ITEM_NOT_FOUND\n"};
+  if (command.payload.empty()) {
+    send_unknown_command(client);
+    return;
+  }
+  const json room = world_data()
+                        .value("rooms", json::object())
+                        .value(client.player.room, json::object());
+  for (const auto &npc : room.value("npcs", json::array())) {
+    const std::string npc_id{npc.get<std::string>()};
+    const auto stock{npc_stock.find(npc_id)};
+    if (stock == npc_stock.end()) {
+      continue;
+    }
+    auto item{find_item(stock->second, command.payload)};
+    if (item == stock->second.end()) {
+      continue;
+    }
+    const std::string id{std::move(*item)};
+    stock->second.erase(item);
+    client.player.inventory.push_back(id);
+    log_world("item_bought", client, {{"item", id}, {"npc", npc_id}});
+    send_msg(client, std::format("OK bought={}\n", id));
+    advance_quests(client, "BUY", npc_id);
+    return;
+  }
+  send_msg(client, not_found);
+}
+
+// TRAIN <machine> (extension): use a machine of the room, by id or display
+// name: it costs its "energy" in HP and gives its "xp".
+void Server::train(Client &client, Command &command) {
+  static constexpr std::string_view not_found{"ERR 404 MACHINE_NOT_FOUND\n"};
+  static constexpr std::string_view tired{"ERR 409 NOT_ENOUGH_ENERGY\n"};
+  static constexpr std::string_view in_combat{"ERR 411 IN_COMBAT\n"};
+  if (command.payload.empty()) {
+    send_unknown_command(client);
+    return;
+  }
+  if (!client.fight.npc_id.empty()) {
+    send_msg(client, in_combat);
+    return;
+  }
+  const json machines = world_data()
+                            .value("rooms", json::object())
+                            .value(client.player.room, json::object())
+                            .value("machines", json::object());
+  for (const auto &[id, machine] : machines.items()) {
+    if (!iequals(id, command.payload) &&
+        !iequals(machine.value("name", ""), command.payload)) {
+      continue;
+    }
+    Player &player{client.player};
+    const int energy{machine.value("energy", 0)};
+    if (!player.hasEnergy(energy)) {
+      send_msg(client, tired);
+      return;
+    }
+    player.consumeEnergy(energy);
+    player.addXp(machine.value("xp", 0));
+    log_world("machine_used", client,
+              {{"machine", id}, {"hp", player.getEnergy()}});
+    send_msg(client, std::format("OK trained={}\n", id));
+    advance_quests(client, "TRAIN", id);
+    return;
+  }
+  send_msg(client, not_found);
+}
+
+// REST (extension): recover in a room that allows it (its "rest" value, the
+// shower of the locker room): restores that many HP.
+void Server::rest(Client &client, Command &command) {
+  static constexpr std::string_view cannot_rest{"ERR 410 CANNOT_REST_HERE\n"};
+  static constexpr std::string_view in_combat{"ERR 411 IN_COMBAT\n"};
+  if (!command.payload.empty()) {
+    send_unknown_command(client);
+    return;
+  }
+  if (!client.fight.npc_id.empty()) {
+    send_msg(client, in_combat);
+    return;
+  }
+  const int amount{world_data()
+                       .value("rooms", json::object())
+                       .value(client.player.room, json::object())
+                       .value("rest", 0)};
+  if (amount <= 0) {
+    send_msg(client, cannot_rest);
+    return;
+  }
+  Player &player{client.player};
+  player.restoreEnergy(amount);
+  log_world("player_rested", client, {{"hp", player.getEnergy()}});
+  send_msg(client, std::format("OK hp={}\n", player.getEnergy()));
+  advance_quests(client, "REST", client.player.room);
 }
 
 void Server::take(Client &client, Command &command) {
@@ -627,27 +805,20 @@ void Server::quest(Client &client, Command &command) {
   }
 
   // The NPC's quests form a chain, in world.json order: show the one in
-  // progress, otherwise hand out the first one not accepted yet.
+  // progress, otherwise hand out the next one.
   const json *offered{nullptr};
-  std::string_view status{"available"};
-  for (const auto &candidate : world.value("quests", json::array())) {
-    if (candidate.value("giver", "") != npc_id) {
-      continue;
-    }
-    const std::string id{candidate.value("id", "")};
-    auto taken{std::ranges::find(client.quests, id, &QuestProgress::id)};
-    if (taken == client.quests.end()) {
-      client.quests.push_back(
-          {.id = id, .progress = 0, .goal = candidate.value("count", 1)});
-      log_world("quest_accepted", client, {{"quest", id}, {"npc", npc_id}});
-      offered = find_quest(world, id);
+  std::string_view status{"active"};
+  for (const QuestProgress &taken : client.quests) {
+    const json *data{find_quest(world, taken.id)};
+    if (!taken.completed && data != nullptr &&
+        data->value("giver", "") == npc_id) {
+      offered = data;
       break;
     }
-    if (!taken->completed) {
-      offered = find_quest(world, id);
-      status = "active";
-      break;
-    }
+  }
+  if (offered == nullptr) {
+    offered = accept_next_quest(client, npc_id);
+    status = "available";
   }
   if (offered == nullptr) {
     send_msg(client, no_quest);
@@ -661,6 +832,29 @@ void Server::quest(Client &client, Command &command) {
       {"status", status}};
   std::string msg{std::format("OK {}\n", res.dump())};
   send_msg(client, msg);
+}
+
+// Accept the first quest of `giver` (world.json order) that the player has
+// not accepted yet. Returns its data, or nullptr if there is none left.
+const json *Server::accept_next_quest(Client &client,
+                                      const std::string &giver) {
+  const json &world{world_data()};
+  if (!world.contains("quests")) {
+    return nullptr;
+  }
+  for (const json &candidate : world["quests"]) {
+    const std::string id{candidate.value("id", "")};
+    if (candidate.value("giver", "") != giver ||
+        std::ranges::find(client.quests, id, &QuestProgress::id) !=
+            client.quests.end()) {
+      continue;
+    }
+    client.quests.push_back(
+        {.id = id, .progress = 0, .goal = candidate.value("count", 1)});
+    log_world("quest_accepted", client, {{"quest", id}, {"npc", giver}});
+    return &candidate;
+  }
+  return nullptr;
 }
 
 void Server::quests(Client &client, Command &command) {
@@ -683,12 +877,14 @@ void Server::quests(Client &client, Command &command) {
   send_msg(client, msg);
 }
 
-// Called after a successful TALK, TAKE or ATTACK victory: advance the
-// player's active quests whose objective matches, and give the XP reward
-// when one is completed.
+// Called after a successful TALK, TAKE, ATTACK victory, BUY, TRAIN or REST:
+// advance the player's active quests whose objective matches, and give the XP
+// reward when one is completed. A giver's quests form a chain (world.json
+// order): completing one starts the next, as QUEST <giver> would.
 void Server::advance_quests(Client &client, std::string_view type,
                             std::string_view target) {
   const json &world{world_data()};
+  std::vector<std::string> givers{}; // of the quests completed now
   for (QuestProgress &quest : client.quests) {
     const json *data{find_quest(world, quest.id)};
     if (quest.completed || data == nullptr || data->value("type", "") != type ||
@@ -706,7 +902,12 @@ void Server::advance_quests(Client &client, std::string_view type,
       log_world(
           "quest_completed", client,
           {{"quest", quest.id}, {"reward_xp", data->value("reward_xp", 0)}});
+      givers.push_back(data->value("giver", ""));
     }
+  }
+  // After the loop: accepting a quest adds to client.quests
+  for (const std::string &giver : givers) {
+    accept_next_quest(client, giver);
   }
 }
 

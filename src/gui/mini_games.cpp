@@ -16,23 +16,21 @@ void MiniGames::Init(AssetManager &manager) {
   SetTextureFilter(_rightFightTex, TEXTURE_FILTER_POINT);
 }
 
-bool MiniGames::TryStartExercise(ExerciseType type, const std::string &questId,
-                                 Player &player) {
-  if (IsAnyActive() || !player.hasEnergy(EXERCISE_ENERGY_COST))
+// The animation only: the server checks and spends the energy (TRAIN)
+bool MiniGames::TryStartExercise(ExerciseType type) {
+  if (IsAnyActive())
     return false;
 
-  player.consumeEnergy(EXERCISE_ENERGY_COST);
   _activeExercise = type;
-  _pendingQuestId = questId;
   _exerciseDuration = 0.0f;
   _exerciseSwap = 0.0f;
   _exerciseFrame = 0;
   return true;
 }
 
-// Same rules as the server (README "Combat system"): no entry cost, the
-// enemy's HP and damage come from world.json.
-bool MiniGames::TryStartFight(Player &player, const EnemyMeta &enemy) {
+// The enemy's HP shown at the start comes from world.json; once the fight
+// begins, every number comes from the server's replies.
+bool MiniGames::TryStartFight(const Player &player, const EnemyMeta &enemy) {
   if (IsAnyActive() || !player.hasEnergy(1))
     return false;
 
@@ -40,8 +38,10 @@ bool MiniGames::TryStartFight(Player &player, const EnemyMeta &enemy) {
   _enemy = enemy;
   _npcEnergy = enemy.hp;
   _riposte = false;
-  _halfCounter = false;
   _fleeing = false;
+  _engaged = false;
+  _awaiting = Action::NONE;
+  _reply = {};
   _lastDamage = 0;
   _lastTaken = 0;
   _result = FightResult::NONE;
@@ -52,15 +52,61 @@ bool MiniGames::TryStartFight(Player &player, const EnemyMeta &enemy) {
   return true;
 }
 
-// The enemy's counter-attack: full damage after an ATTACK, half after a
-// DEFEND or a FLEE.
-void MiniGames::EnemyStrikes(Player &player, bool halfDamage) {
-  _lastTaken = halfDamage ? _enemy.damage / 2 : _enemy.damage;
-  player.consumeEnergy(_lastTaken);
+void MiniGames::Send(Action action, const CommandCallback &sendCmd) {
+  _awaiting = action;
+  _reply = {};
+  switch (action) {
+  case Action::ATTACK:
+    sendCmd("ATTACK " + _enemy.id);
+    _engaged = true;
+    _riposte = false; // the server uses it up on this ATTACK
+    break;
+  case Action::DEFEND:
+    sendCmd("DEFEND");
+    break;
+  case Action::FLEE:
+    sendCmd("FLEE");
+    break;
+  case Action::NONE:
+    break;
+  }
 }
 
-void MiniGames::Update(float dt, Player &player, Inventory &inventory,
-                       QuestLog &questLog, AssetManager &manager,
+void MiniGames::OnCombatReply(const CombatReply &reply) {
+  if (!_isFighting || _awaiting == Action::NONE) {
+    // A FLEE sent when the fight screen was closed: only a defeat matters
+    if (reply.status == "defeat")
+      _respawnPending = true;
+    return;
+  }
+  if (_awaiting == Action::DEFEND && reply.status == "combat")
+    _riposte = true;
+  _awaiting = Action::NONE;
+  _reply = reply;
+  _npcEnergy = reply.targetHp;
+  _lastDamage = reply.damage;
+  if (reply.status != "combat")
+    _engaged = false;
+}
+
+// ERR: ATTACK refused (the enemy is not here) ends the fight; DEFEND or FLEE
+// before any ATTACK (ERR 407 NOT_IN_COMBAT) cost nothing.
+void MiniGames::OnCombatRefused() {
+  if (!_isFighting || _awaiting == Action::NONE)
+    return;
+  const Action refused{_awaiting};
+  _awaiting = Action::NONE;
+  _reply = {};
+  _reply.targetHp = _npcEnergy;
+  if (refused == Action::ATTACK) {
+    _isFighting = false;
+    _engaged = false;
+  } else {
+    _reply.status = (refused == Action::FLEE) ? "fled" : "combat";
+  }
+}
+
+void MiniGames::Update(float dt, Player &player,
                        const CommandCallback &sendCmd) {
   if (_isShopOpen) {
     for (float &_shopClickTimer : _shopClickTimers) {
@@ -68,34 +114,19 @@ void MiniGames::Update(float dt, Player &player, Inventory &inventory,
         _shopClickTimer -= dt;
     }
 
+    // The vendor's stock is on the server (BUY): INVENTORY shows the result
     Vector2 mousePos = GetMousePosition();
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
       if (CheckCollisionPointRec(mousePos, _item1)) {
-        inventory.AddItem(Item("Whey Protein", ItemType::CONSUMABLE,
-                               manager.getWheyTexture(), 25, 1));
-        if (questLog.AdvanceQuest("protein_up", 1))
-          player.addXp(30);
         sendCmd("buy Whey Protein");
         _shopClickTimers[0] = 0.5f;
       } else if (CheckCollisionPointRec(mousePos, _item2)) {
-        inventory.AddItem(Item("Creatine", ItemType::CONSUMABLE,
-                               manager.getCreatineTexture(), 15, 1));
-        if (questLog.AdvanceQuest("protein_up", 1))
-          player.addXp(30);
         sendCmd("buy Creatine");
         _shopClickTimers[1] = 0.5f;
       } else if (CheckCollisionPointRec(mousePos, _item3)) {
-        inventory.AddItem(
-            Item("Testo", ItemType::BOOSTER, manager.getTestoTexture(), 25, 1));
-        if (questLog.AdvanceQuest("protein_up", 1))
-          player.addXp(30);
         sendCmd("buy Testo");
         _shopClickTimers[2] = 0.5f;
       } else if (CheckCollisionPointRec(mousePos, _item4)) {
-        inventory.AddItem(Item("Supplements", ItemType::CONSUMABLE,
-                               manager.getSupplementsTexture(), 20, 1));
-        if (questLog.AdvanceQuest("protein_up", 1))
-          player.addXp(30);
         sendCmd("buy Supplements");
         _shopClickTimers[3] = 0.5f;
       }
@@ -117,19 +148,14 @@ void MiniGames::Update(float dt, Player &player, Inventory &inventory,
     }
 
     if (_exerciseDuration >= 6.0f) {
-      if (!_pendingQuestId.empty() &&
-          questLog.AdvanceQuest(_pendingQuestId, 1)) {
-        sendCmd("quest complete " + _pendingQuestId);
-      }
-      player.addXp(50);
       _exerciseDuration = 0.0f;
       _activeExercise = ExerciseType::NONE;
-      _pendingQuestId.clear();
     }
     return;
   }
 
   if (_isFighting) {
+    const bool replied{_awaiting == Action::NONE};
     switch (_fState) {
     case FightState::PLAYER_WAIT:
       _fightTimer -= dt;
@@ -147,14 +173,19 @@ void MiniGames::Update(float dt, Player &player, Inventory &inventory,
         _fState = FightState::PLAYER_QTE;
       } else if (IsKeyPressed(KEY_TWO) || IsKeyPressed(KEY_KP_2)) { // DEFEND
         _lastDamage = 0;
-        _riposte = true;
-        _halfCounter = true;
+        Send(Action::DEFEND, sendCmd);
         _fightTimer = 1.0f;
         _fState = FightState::PLAYER_DEFEND;
       } else if (IsKeyPressed(KEY_THREE) || IsKeyPressed(KEY_KP_3)) { // FLEE
         _lastDamage = 0;
         _fleeing = true;
-        _halfCounter = true;
+        if (_engaged) {
+          Send(Action::FLEE, sendCmd);
+        } else { // the server has no fight to flee: it costs nothing
+          _reply = {};
+          _reply.targetHp = _npcEnergy;
+          _reply.status = "fled";
+        }
         _fightTimer = 1.0f;
         _fState = FightState::NPC_ATTACK;
       }
@@ -171,16 +202,11 @@ void MiniGames::Update(float dt, Player &player, Inventory &inventory,
         if (key != 0) {
           _lastDamage = 0;
           if (key == _qteKey) {
-            // 35 + bonus, x1.5 right after a DEFEND
-            _lastDamage = BASE_DAMAGE + player.getBonusDamage();
-            if (_riposte)
-              _lastDamage = _lastDamage * 3 / 2;
-            _npcEnergy = std::max(0, _npcEnergy - _lastDamage);
+            Send(Action::ATTACK, sendCmd);
             _qteKey = 1;
           } else {
-            _qteKey = 0;
+            _qteKey = 0; // a miss: no ATTACK, the riposte is kept
           }
-          _riposte = false; // the riposte is used up, hit or miss
           _fightTimer = 1.0f;
           _fState = FightState::PLAYER_ATTACK;
         }
@@ -196,17 +222,14 @@ void MiniGames::Update(float dt, Player &player, Inventory &inventory,
         _nFrame = 3;
       }
 
-      if (_fightTimer <= 0.0f) {
-        if (_npcEnergy <= 0) {
+      if (_fightTimer <= 0.0f && replied) {
+        if (_qteKey != 1) { // missed: nothing was sent, the round is over
+          _fightTimer = 1.0f;
+          _fState = FightState::PLAYER_WAIT;
+        } else if (_reply.status == "victory") {
           _result = FightResult::VICTORY;
           _fState = FightState::END;
-          if (_enemy.id == "sparring_partner" &&
-              questLog.AdvanceQuest("heavy_weight", 1)) {
-            sendCmd("quest complete heavy_weight");
-          }
-          player.addXp(_enemy.hp); // reward = the enemy's max HP
         } else {
-          _halfCounter = false;
           _fightTimer = 1.0f;
           _fState = FightState::NPC_WAIT;
         }
@@ -217,7 +240,7 @@ void MiniGames::Update(float dt, Player &player, Inventory &inventory,
       _fightTimer -= dt;
       _pFrame = 0;
       _nFrame = 3;
-      if (_fightTimer <= 0.0f) {
+      if (_fightTimer <= 0.0f && replied) {
         _fightTimer = 1.0f;
         _fState = FightState::NPC_ATTACK;
       }
@@ -226,13 +249,15 @@ void MiniGames::Update(float dt, Player &player, Inventory &inventory,
       _fightTimer -= dt;
       _pFrame = 3;
       _nFrame = 2;
-      if (_fightTimer <= 0.0f) {
-        EnemyStrikes(player, _halfCounter);
-        _halfCounter = false;
-        if (!player.hasEnergy(1)) {
+      if (_fightTimer <= 0.0f && replied) {
+        // The enemy's counter-attack, as the server played it
+        _lastTaken = _reply.taken;
+        if (_reply.attackerHp >= 0)
+          player.energyRef() = _reply.attackerHp;
+        if (_reply.status == "defeat") {
           _result = FightResult::DEFEAT;
           _fState = FightState::END;
-        } else if (_fleeing) {
+        } else if (_reply.status == "fled") {
           _result = FightResult::FLED;
           _fState = FightState::END;
         } else {
@@ -250,13 +275,17 @@ void MiniGames::Update(float dt, Player &player, Inventory &inventory,
       break;
     }
 
-    // ESC during a fight works as leaving the room: the fight just ends
-    if (_fState != FightState::END && IsKeyPressed(KEY_ESCAPE)) {
+    // ESC during a fight works as leaving it: the server's fight ends too
+    if (_isFighting && _fState != FightState::END && IsKeyPressed(KEY_ESCAPE)) {
+      if (_engaged)
+        Send(Action::FLEE, sendCmd);
+      _awaiting = Action::NONE; // the reply comes after the screen is closed
       _isFighting = false;
     }
-    // Defeat: respawn in the reception with half the max HP (server rule)
+    // Defeat: the server respawned the player in the reception
     if (!_isFighting && _result == FightResult::DEFEAT) {
-      player.restoreEnergy(player.getMaxEnergy() / 2);
+      if (_reply.respawnHp >= 0)
+        player.energyRef() = _reply.respawnHp;
       _respawnPending = true;
       _result = FightResult::NONE;
     }
@@ -365,10 +394,11 @@ void MiniGames::Draw(int screenWidth, int screenHeight,
       DrawRectangle(screenWidth / 2 - 100, screenHeight / 2,
                     200 * (_fightTimer / 1.5f), 15, ORANGE);
     } else if (_fState == FightState::PLAYER_ATTACK) {
-      if (_qteKey == 1)
-        UiFont::Draw(TextFormat("HIT! -%d", _lastDamage), screenWidth / 2 - 80,
-                     screenHeight / 2 - 100, 50, GREEN);
-      else
+      if (_qteKey == 1) {
+        if (_awaiting == Action::NONE) // the damage is the server's
+          UiFont::Draw(TextFormat("HIT! -%d", _lastDamage),
+                       screenWidth / 2 - 80, screenHeight / 2 - 100, 50, GREEN);
+      } else
         UiFont::Draw("MISS!", screenWidth / 2 - 60, screenHeight / 2 - 100, 50,
                      RED);
     } else if (_fState == FightState::PLAYER_DEFEND) {

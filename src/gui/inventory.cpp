@@ -4,15 +4,9 @@
 #include "gui/ui_font.hpp"
 #include <utility>
 
-Inventory::Inventory(AssetManager &manager) {
-  AddItem(Item("Whey Protein", ItemType::CONSUMABLE, manager.getWheyTexture(),
-               25, 1));
-  AddItem(Item("Creatine", ItemType::CONSUMABLE, manager.getCreatineTexture(),
-               15, 1));
-  AddItem(Item("Testo", ItemType::BOOSTER, manager.getTestoTexture(), 10, 1));
-  AddItem(Item("Supplements", ItemType::CONSUMABLE,
-               manager.getSupplementsTexture(), 20, 1));
-}
+// Starts empty: the server's INVENTORY reply fills it
+Inventory::Inventory() = default;
+
 void Inventory::Toggle() {
   isOpen = !isOpen;
   if (!isOpen)
