@@ -37,6 +37,16 @@ every server line as it arrives, events included. `help` lists the commands
 and `exit` leaves; neither is sent. The GUI uses the same connection class.
 An invalid port is refused with a message by both clients.
 
+The GUI shows only what the server says and acts only through commands: a
+refused name stops it at startup with the server's error, every action sends
+its command (walking through a door sends `MOVE <direction>`, the buttons send
+`TALK`, `QUEST`, `TAKE`, `DROP`, `USE`, `BUY`, `TRAIN`, `REST`, `ATTACK`,
+`DEFEND`, `FLEE`...), and the room, inventory, HP, XP and quests are redrawn
+from the replies (`LOOK`, `INVENTORY`, `STATUS`, `QUESTS`) and the events. The
+server answers commands in order, so the GUI reads each reply as the answer
+to its oldest command still waiting. `GROUP` opens the chat input with
+`/GROUP ` typed; any command can be typed there after `/`.
+
 If a dependency is not installed system-wide, point the Makefile at it:
 `make NLOHMANN_DIR=/path/to/nlohmann-json RAYLIB_DIR=/path/to/raylib`. By
 default it looks in `$HOME/.brew/opt/nlohmann-json` and
@@ -64,9 +74,9 @@ quests) is kept in memory.
 
 | Key | Used by the server for |
 |---|---|
-| `rooms.<id>` | `name`, `description`, `exits` (direction → room id), `npcs`, starting `items` |
-| `npcs.<id>` | `name`, `role` (`enemy`, `quest_giver`, `merchant`), `dialogue` (lines joined into one reply), `stats.hp`, `stats.damage` |
-| `items.<id>` | `name` (players can use it instead of the id) |
+| `rooms.<id>` | `name`, `description`, `exits` (direction → room id), `npcs`, starting `items`, `machines` (`TRAIN`: id → `name`, `energy` cost, `xp` gain), `rest` (`REST`: HP restored) |
+| `npcs.<id>` | `name`, `role` (`enemy`, `quest_giver`, `merchant`), `dialogue` (lines joined into one reply), `stats.hp`, `stats.damage`, `stock` (items a vendor hands out with `BUY`) |
+| `items.<id>` | `name` (players can use it instead of the id), `type` and `value` (`USE`: a `CONSUMABLE` restores `value` HP, a `BOOSTER` raises the damage bonus to `value`) |
 | `quests[]` | `id`, `description`, `type`, `target`, `giver`, `reward_xp`, optional `count` |
 
 Players start in `reception`.
@@ -85,13 +95,16 @@ The checks:
 - the file is valid JSON, and every field the server reads has the right type;
 - the `reception` room exists;
 - every exit leads to an existing room;
-- every NPC and item listed in a room exists, and an item is in at most one
-  room (items are unique);
+- every NPC and item listed in a room or a vendor's `stock` exists, and an
+  item is in at most one place (items are unique);
+- `machines`, `rest`, item `type` and `value` have the right types;
 - an NPC with the role `enemy` has `stats.hp` (at least 1) and
   `stats.damage` (at least 0);
-- quests have a unique `id`, a `type` of `TALK`, `TAKE` or `ATTACK`, a giver
-  NPC found in a room, and a target that can be reached: an NPC in a room
-  (an enemy for `ATTACK`), or an item in a room for `TAKE`; `reward_xp` is at
+- quests have a unique `id`, a `type` of `TALK`, `TAKE`, `ATTACK`, `BUY`,
+  `TRAIN` or `REST`, a giver NPC found in a room, and a target that can be
+  reached: an NPC in a room (an enemy for `ATTACK`, a vendor with a `stock`
+  for `BUY`), an item in a room for `TAKE`, a machine for `TRAIN`, a room
+  with `rest` for `REST`; `reward_xp` is at
   least 0 and `count` at least 1.
 
 The server then exits with status 1. Because of this check, commands never
@@ -137,6 +150,13 @@ Choices made where the RFC leaves room:
   `level`, `xp` and `xp_next` fields of `STATUS`, and its `target` and
   `target_hp` fields during a fight. The RFC leaves
   combat to implementers (section 6.1.1) and suggests such commands.
+- **Gym extensions**, so that every action of the GUI goes through the
+  server: `USE <item>` (an item of the inventory, by id or name; it goes back
+  to its place in `world.json`, so the world never runs out), `BUY <item>`
+  (from the `stock` of a vendor in the room; there is no currency), `TRAIN
+  <machine>` (a machine of the room: costs its `energy`, gives its `xp`) and
+  `REST` (in a room with `rest`, the shower). They reply `OK used=<id>`,
+  `OK bought=<id>`, `OK trained=<id>` and `OK hp=<hp>`.
 
 ### Error codes
 
@@ -155,6 +175,11 @@ Codes added by this implementation:
 | 302 | `ALREADY_IN_ROOM` | `MOVE` to the current room |
 | 403 | `NOT_INVITED` | `GROUP JOIN` without an invitation |
 | 407 | `NOT_IN_COMBAT` | `DEFEND` or `FLEE` outside a fight |
+| 404 | `MACHINE_NOT_FOUND` | `TRAIN` with a machine that is not in the room |
+| 408 | `ITEM_NOT_USABLE` | `USE` of an item with no `CONSUMABLE` or `BOOSTER` type |
+| 409 | `NOT_ENOUGH_ENERGY` | `TRAIN` with less HP than the machine costs |
+| 410 | `CANNOT_REST_HERE` | `REST` in a room without `rest` |
+| 411 | `IN_COMBAT` | `TRAIN` or `REST` during a fight |
 | 500 | `UNKNOWN_COMMAND` | Unknown command, missing or extra argument, line too long, or not valid UTF-8 |
 | 902 | `INTERNAL_ERROR` | A command failed on a server error (9xx: system errors, RFC 7.3). Logged as `command_failed`; the server goes on serving everyone, and the next commands are handled as usual |
 
@@ -280,7 +305,11 @@ can be used.
 | Quest | Giver | Objective | Reward |
 |---|---|---|---|
 | `register_gym` | Receptionist (reception) | `TALK` to the receptionist | 25 XP |
-| `protein_up` | Receptionist (reception) | `TAKE` the whey | 30 XP |
+| `protein_up` | Receptionist (reception) | `BUY` an item from the vendor | 30 XP |
+| `use_bench` | Receptionist (reception) | `TRAIN` on the bench press (muscu) | 10 XP |
+| `use_press` | Receptionist (reception) | `TRAIN` on the leg press (muscu) | 10 XP |
+| `use_treadmill` | Receptionist (reception) | `TRAIN` on the treadmill (cardio) | 10 XP |
+| `take_shower` | Receptionist (reception) | `REST` in the locker room | 40 XP |
 | `heavy_weight` | Marco (parking) | Win an `ATTACK` against the sparring partner | 100 XP |
 
 **Dependencies.** An NPC's quests form a chain, in the order of
@@ -296,20 +325,23 @@ can be used.
 Accepting by asking keeps the protocol to the RFC's two commands, with no
 separate "accept" step.
 
-**Progression.** A quest has a `type` (`TALK`, `TAKE` or `ATTACK`) and a
-`target` (NPC or item id). Each successful matching action advances it by
-one:
+**Progression.** A quest has a `type` and a `target`. Each successful
+matching action advances it by one:
 
 - `TALK` to the target NPC;
 - `TAKE` of the target item;
-- a `victory` against the target NPC.
+- a `victory` against the target NPC;
+- `BUY` from the target vendor;
+- `TRAIN` on the target machine;
+- `REST` in the target room.
 
 The goal is 1 unless the quest sets `count`. Only actions done **after**
 accepting the quest count, so a quest always comes from its giver first.
 Progress is shown by `QUESTS` as `"progress":"0/1"`.
 
 **Completion.** Automatic: once the goal is reached, the quest is marked
-completed and its reward is given. There is no command to turn a quest in,
+completed and its reward is given. The giver's next quest then starts at
+once, as if `QUEST <giver>` had been sent. There is no command to turn a quest in,
 which avoids a trip back to the giver for every objective.
 
 **Rewards.** Experience only (`reward_xp`), so rewards do not interfere with

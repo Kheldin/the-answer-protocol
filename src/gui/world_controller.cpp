@@ -66,8 +66,7 @@ Rectangle WorldController::GetFeetHitbox(float x, float y) {
 }
 
 void WorldController::Update(int screenWidth, int screenHeight,
-                             bool canInteract, Player &player,
-                             Inventory &inventory, QuestLog &questLog,
+                             bool canInteract, const Player &player,
                              MiniGames &miniGames,
                              std::vector<WorldItem> &droppedItems,
                              float &lowEnergyTimer,
@@ -98,25 +97,21 @@ void WorldController::Update(int screenWidth, int screenHeight,
   _poolFightButton->Update(playerHitbox, inPool);
   _partnerButton->Update(playerHitbox, inParking);
 
+  // A quest giver: QUEST gets (or shows) its quest, then TALK, which can
+  // complete one. The dialog shows the server's TALK reply.
   static bool wasNpcTalking = false;
   bool npcTalking = _npcButton->getIsTalking();
   if (npcTalking && !wasNpcTalking) {
-    sendCmd("TALK reception");
-    if (questLog.AdvanceQuest("register_gym", 1)) {
-      player.addXp(25);
-      sendCmd("quest complete register_gym");
-    }
+    sendCmd("QUEST receptionist");
+    sendCmd("TALK receptionist");
   }
   wasNpcTalking = npcTalking;
 
   static bool wasPartnerTalking = false;
   bool partnerTalking = _partnerButton->getIsTalking();
   if (partnerTalking && !wasPartnerTalking) {
-    sendCmd("TALK marco");
-    if (questLog.AdvanceQuest("talk_with_marco", 1)) {
-      player.addXp(10);
-      sendCmd("quest complete talk_with_marco");
-    }
+    sendCmd("QUEST partner");
+    sendCmd("TALK partner");
   }
   wasPartnerTalking = partnerTalking;
 
@@ -124,10 +119,8 @@ void WorldController::Update(int screenWidth, int screenHeight,
     bool sameRoom = (droppedItems[i].room == _currentRoom) && canInteract;
     droppedItems[i].pickupButton.Update(playerHitbox, sameRoom);
 
+    // The item leaves the floor at once; INVENTORY then shows it held
     if (sameRoom && droppedItems[i].pickupButton.getIsTalking()) {
-      inventory.AddItem(Item(droppedItems[i].name, droppedItems[i].type,
-                             droppedItems[i].texture, droppedItems[i].value,
-                             1));
       sendCmd("take " + droppedItems[i].name);
       droppedItems.erase(droppedItems.begin() + i);
     } else {
@@ -135,19 +128,17 @@ void WorldController::Update(int screenWidth, int screenHeight,
     }
   }
 
-  // Douche
+  // Douche: the server restores the energy (REST)
   bool isShowering = _showerButton->getIsTalking();
   if (isShowering && !_wasShowering) {
-    player.restoreEnergy(30);
-    if (questLog.AdvanceQuest("take_shower", 1)) {
-      player.addXp(40);
-      sendCmd("quest complete take_shower");
-    }
+    sendCmd("REST");
   }
   _wasShowering = isShowering;
 
+  // A machine (world.json "machines"): the server spends the energy and
+  // gives the XP (TRAIN); the animation stops if it refuses.
   auto checkMachine = [&](InteractiveButton &btn, ExerciseType type,
-                          const std::string &questId) {
+                          const std::string &machineId) {
     if (!btn.getIsTalking())
       return;
     btn.setIsTalking(false);
@@ -157,25 +148,12 @@ void WorldController::Update(int screenWidth, int screenHeight,
       lowEnergyTimer = 2.5f;
       return;
     }
-    miniGames.TryStartExercise(type, questId, player);
+    if (miniGames.TryStartExercise(type))
+      sendCmd("TRAIN " + machineId);
   };
-  checkMachine(*_pressButton, ExerciseType::SQUATS, "use_press");
-  checkMachine(*_benchButton, ExerciseType::BENCH, "use_bench");
-  checkMachine(*_treadmillButton, ExerciseType::SPRINT, "use_treadmill");
-
-  // Inscription accueil
-  if (_npcButton->getIsTalking()) {
-    if (questLog.AdvanceQuest("register_gym", 1)) {
-      player.addXp(25);
-      sendCmd("quest complete register_gym");
-    }
-  }
-  if (_partnerButton->getIsTalking()) {
-    if (questLog.AdvanceQuest("talk_with_marco", 1)) {
-      player.addXp(10);
-      sendCmd("quest complete talk_with_marco");
-    }
-  }
+  checkMachine(*_pressButton, ExerciseType::SQUATS, "press");
+  checkMachine(*_benchButton, ExerciseType::BENCH, "bench");
+  checkMachine(*_treadmillButton, ExerciseType::SPRINT, "treadmill");
 
   // Ouverture Shop / Combat
   if (_shopButton->getIsTalking()) {
@@ -287,10 +265,9 @@ void WorldController::Update(int screenWidth, int screenHeight,
 
   HandleRoomTransitions();
 
+  // The GUI sends the room; GameApp turns it into the exit's direction
   if (_currentRoom != _previousRoom) {
     sendCmd("MOVE " + roomToProtocolName(_currentRoom));
-    sendCmd("LOOK");
-    sendCmd("WHO");
     _previousRoom = _currentRoom;
   }
 
@@ -319,6 +296,51 @@ void WorldController::Respawn() {
   _scale = 0.6f;
   _currentGuy = _playerTextures.at("guy_front");
   _frameFaces = true;
+}
+
+// The server is the reference for the room: if the screen shows another one
+// (a MOVE refused, or typed in the chat), the player appears in the
+// server's room, where one of its doors brings them (clear of the walls).
+void WorldController::SyncRoom(Rooms room) {
+  if (room == _currentRoom) {
+    return;
+  }
+  _currentRoom = room;
+  _previousRoom = room;
+  Vector2 arrival{.x = 1650.0f,
+                  .y = 270.0f}; // the locker room, pool, climbing...
+  switch (room) {
+  case Rooms::Reception:
+    arrival = {.x = 900.0f, .y = 600.0f}; // where a defeated player wakes up
+    break;
+  case Rooms::Muscu:
+    arrival = {.x = 100.0f, .y = 170.0f};
+    break;
+  case Rooms::Cardio:
+    arrival = {.x = 1650.0f, .y = 240.0f};
+    break;
+  case Rooms::Parking:
+    arrival = {.x = 920.0f, .y = 300.0f};
+    break;
+  default:
+    break;
+  }
+  _destRec.x = arrival.x;
+  _destRec.y = arrival.y;
+  _currentGuy = _playerTextures.at("guy_front");
+  _frameFaces = true;
+}
+
+bool WorldController::ShowNpcDialogue(const std::string &npcId,
+                                      const std::string &text) {
+  if (npcId == "receptionist") {
+    _npcButton->setDialogText(text);
+  } else if (npcId == "partner") {
+    _partnerButton->setDialogText(text);
+  } else {
+    return false;
+  }
+  return true;
 }
 
 void WorldController::HandleRoomTransitions() {

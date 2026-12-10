@@ -7,7 +7,7 @@
 
 class Inventory {
 public:
-  explicit Inventory(AssetManager &manager);
+  Inventory();
 
   void Toggle();
   bool IsOpen() const;

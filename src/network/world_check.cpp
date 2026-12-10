@@ -15,7 +15,8 @@ using nlohmann::json;
 namespace {
 
 constexpr std::string_view START_ROOM{"reception"}; // also the respawn room
-constexpr std::array<std::string_view, 3> QUEST_TYPES{"TALK", "TAKE", "ATTACK"};
+constexpr std::array<std::string_view, 6> QUEST_TYPES{"TALK", "TAKE",  "ATTACK",
+                                                      "BUY",  "TRAIN", "REST"};
 
 class Checker {
 public:
@@ -30,6 +31,7 @@ public:
     check_items();
     check_npcs();
     check_rooms();
+    check_stocks(); // after the rooms: an item is in one place only
     check_quests();
     return std::move(_problems);
   }
@@ -38,8 +40,10 @@ private:
   const json &_world;
   std::vector<WorldProblem> _problems{};
   std::unordered_set<std::string> _placed_npcs{};
-  // item id -> the room that holds it (items are unique, README)
+  // item id -> "room <id>" or "npc <id>" (a stock): items are unique
   std::unordered_map<std::string, std::string> _placed_items{};
+  std::unordered_set<std::string> _machines{};   // TRAIN targets
+  std::unordered_set<std::string> _rest_rooms{}; // REST targets
 
   void add(std::string where, std::string problem) {
     _problems.push_back({std::move(where), std::move(problem)});
@@ -152,6 +156,9 @@ private:
         continue;
       }
       optional_string(item, "name", where);
+      // USE: a CONSUMABLE restores `value` HP, a BOOSTER raises the damage
+      optional_string(item, "type", where);
+      integer(item, "value", 0, false, where);
     }
   }
 
@@ -208,6 +215,11 @@ private:
       optional_string(room, "name", where);
       optional_string(room, "description", where);
       check_exits(room, where);
+      check_machines(room, where);
+      integer(room, "rest", 1, false, where);
+      if (room.contains("rest")) {
+        _rest_rooms.insert(id);
+      }
       if (const json *npcs{string_array(room, "npcs", where)}) {
         for (std::size_t i{0}; i < npcs->size(); ++i) {
           const std::string npc{(*npcs)[i].get<std::string>()};
@@ -224,9 +236,10 @@ private:
           const std::string path{std::format("{}.items[{}]", where, i)};
           if (!has("items", item)) {
             add(path, std::format("unknown item \"{}\"", item));
-          } else if (auto [placed, added]{_placed_items.try_emplace(item, id)};
+          } else if (auto [placed, added]{
+                         _placed_items.try_emplace(item, "room " + id)};
                      !added) {
-            add(path, std::format("item \"{}\" is already in room \"{}\" "
+            add(path, std::format("item \"{}\" is already in \"{}\" "
                                   "(items are unique)",
                                   item, placed->second));
           }
@@ -250,6 +263,63 @@ private:
       } else if (!has("rooms", target.get<std::string>())) {
         add(path,
             std::format("unknown room \"{}\"", target.get<std::string>()));
+      }
+    }
+  }
+
+  // TRAIN <machine>: "machines" maps a machine id to its display name, the
+  // energy it costs and the XP it gives.
+  void check_machines(const json &room, const std::string &where) {
+    if (!room.contains("machines")) {
+      return;
+    }
+    if (!room["machines"].is_object()) {
+      add(where + ".machines", "must be an object");
+      return;
+    }
+    for (const auto &[id, machine] : room["machines"].items()) {
+      const std::string path{std::format("{}.machines.{}", where, id)};
+      if (!machine.is_object()) {
+        add(path, "must be an object");
+        continue;
+      }
+      optional_string(machine, "name", path);
+      integer(machine, "energy", 0, false, path);
+      integer(machine, "xp", 0, false, path);
+      _machines.insert(id);
+    }
+  }
+
+  // BUY <item>: a vendor's "stock" holds items like a room does, so an item
+  // is in one room or one stock, never in two places (items are unique).
+  void check_stocks() {
+    if (!_world.contains("npcs") || !_world["npcs"].is_object()) {
+      return;
+    }
+    for (const auto &[id, npc] : _world["npcs"].items()) {
+      const std::string where{std::format("npcs.{}", id)};
+      if (!npc.is_object()) {
+        continue;
+      }
+      const json *stock{string_array(npc, "stock", where)};
+      if (stock == nullptr) {
+        continue;
+      }
+      if (!_placed_npcs.contains(id)) {
+        add(where + ".stock", "the NPC is in no room: nobody can buy");
+      }
+      for (std::size_t i{0}; i < stock->size(); ++i) {
+        const std::string item{(*stock)[i].get<std::string>()};
+        const std::string path{std::format("{}.stock[{}]", where, i)};
+        if (!has("items", item)) {
+          add(path, std::format("unknown item \"{}\"", item));
+        } else if (auto [placed,
+                         added]{_placed_items.try_emplace(item, "npc " + id)};
+                   !added) {
+          add(path, std::format("item \"{}\" is already in \"{}\" "
+                                "(items are unique)",
+                                item, placed->second));
+        }
       }
     }
   }
@@ -284,7 +354,8 @@ private:
       const std::string type{required_string(quest, "type", where)};
       if (!type.empty() &&
           std::ranges::find(QUEST_TYPES, type) == QUEST_TYPES.end()) {
-        add(where + ".type", R"(must be "TALK", "TAKE" or "ATTACK")");
+        add(where + ".type",
+            R"(must be "TALK", "TAKE", "ATTACK", "BUY", "TRAIN" or "REST")");
         continue;
       }
       const std::string target{required_string(quest, "target", where)};
@@ -294,9 +365,27 @@ private:
       if (type == "TAKE") {
         if (!has("items", target)) {
           add(where + ".target", std::format("unknown item \"{}\"", target));
-        } else if (!_placed_items.contains(target)) {
+        } else if (!_placed_items.contains(target) ||
+                   !_placed_items.at(target).starts_with("room ")) {
           add(where + ".target",
               std::format("item \"{}\" is in no room", target));
+        }
+      } else if (type == "BUY") { // target: the vendor
+        check_npc_reference(target, where + ".target", false);
+        if (has("npcs", target) && !_world["npcs"][target].contains("stock")) {
+          add(where + ".target",
+              std::format(R"(NPC "{}" has no "stock")", target));
+        }
+      } else if (type == "TRAIN") { // target: a machine
+        if (!_machines.contains(target)) {
+          add(where + ".target",
+              std::format("no room has the machine \"{}\"", target));
+        }
+      } else if (type == "REST") { // target: a room with "rest"
+        if (!_rest_rooms.contains(target)) {
+          add(where + ".target",
+              std::format(R"(room "{}" does not exist or has no "rest")",
+                          target));
         }
       } else {
         check_npc_reference(target, where + ".target", type == "ATTACK");

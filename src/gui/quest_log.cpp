@@ -1,13 +1,17 @@
 #include "gui/quest_log.hpp"
 
 #include "gui/ui_font.hpp"
+#include <algorithm>
+#include <iterator>
 #include <utility>
 
+// The titles and texts of the quests of data/world.json, in its order. All
+// start locked: the server says which ones the player has (Sync).
 QuestLog::QuestLog() : _trackedIndex(0), _selectedIndex(0) {
   AddQuest(Quest(
       "register_gym", "0. Gym Registration",
       "Talk to the receptionist at the front desk\nto register at the gym.", 1,
-      QuestStatus::IN_PROGRESS));
+      QuestStatus::AVAILABLE));
   AddQuest(Quest("protein_up", "1. Fuel the Machine",
                  "Buy Whey Protein or Creatine\nfrom the reception shop.", 1,
                  QuestStatus::AVAILABLE));
@@ -36,23 +40,48 @@ void QuestLog::SetOpen(bool open) { _isOpen = open; }
 
 void QuestLog::AddQuest(const Quest &quest) { _quests.push_back(quest); }
 
-bool QuestLog::AdvanceQuest(const std::string &id, int amount) {
-  for (size_t i = 0; i < _quests.size(); ++i) {
-    if (_quests[i].getId() == id &&
-        _quests[i].getStatus() == QuestStatus::IN_PROGRESS) {
-      _quests[i].advance(amount);
+void QuestLog::Sync(const std::vector<ServerQuest> &quests) {
+  for (Quest &quest : _quests) {
+    quest.setState(QuestStatus::AVAILABLE, 0, quest.getTargetProgress());
+  }
+  for (const ServerQuest &server : quests) {
+    auto known{std::ranges::find(_quests, server.id, &Quest::getId)};
+    if (known == _quests.end()) {
+      _quests.emplace_back(server.id, server.id, "", server.goal);
+      known = std::prev(_quests.end());
+    }
+    known->setState(server.status, server.progress, server.goal);
+  }
 
-      if (_quests[i].isCompleted()) {
-        if (i + 1 < _quests.size()) {
-          _quests[i + 1].accept(); // Passe la suivante en IN_PROGRESS
-          _trackedIndex = static_cast<int>(i + 1);
-          _selectedIndex = static_cast<int>(i + 1);
-        }
-      }
-      return true;
+  // Track the first quest in progress, or the last completed one ("All
+  // tasks completed!")
+  _trackedIndex = -1;
+  for (size_t i = 0; i < _quests.size(); ++i) {
+    if (_quests[i].getStatus() == QuestStatus::IN_PROGRESS) {
+      _trackedIndex = static_cast<int>(i);
+      break;
+    }
+    if (_quests[i].getStatus() == QuestStatus::COMPLETED) {
+      _trackedIndex = static_cast<int>(i);
     }
   }
-  return false;
+  if (_selectedIndex < 0 ||
+      std::cmp_greater_equal(_selectedIndex, _quests.size()) ||
+      _quests[_selectedIndex].getStatus() == QuestStatus::AVAILABLE) {
+    _selectedIndex = _trackedIndex;
+  }
+}
+
+void QuestLog::SetDescription(const std::string &id,
+                              const std::string &description) {
+  auto known{std::ranges::find(_quests, id, &Quest::getId)};
+  if (known != _quests.end() && known->getDescription().empty()) {
+    Quest updated(id, known->getTitle(), description,
+                  known->getTargetProgress());
+    updated.setState(known->getStatus(), known->getCurrentProgress(),
+                     known->getTargetProgress());
+    *known = std::move(updated);
+  }
 }
 
 std::string QuestLog::Update(Vector2 mousePos, int screenWidth,

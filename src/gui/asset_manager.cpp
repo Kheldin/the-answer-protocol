@@ -57,6 +57,7 @@ void AssetManager::LoadAll(const std::string &jsonPath) {
 
   if (data.contains("npcs")) {
     for (const auto &[id, npcJson] : data["npcs"].asObject()) {
+      _npcNames[id] = npcJson["name"].asString(id);
       if (npcJson["role"].asString() != "enemy")
         continue;
       _enemiesById[id] =
@@ -128,6 +129,12 @@ const ItemMeta *AssetManager::getItemMeta(const std::string &idOrName) const {
       return &meta;
   }
   return nullptr;
+}
+
+// The display name of an NPC of world.json, or its id if it is unknown
+std::string AssetManager::getNpcName(const std::string &id) const {
+  auto it = _npcNames.find(id);
+  return (it != _npcNames.end()) ? it->second : id;
 }
 
 const EnemyMeta *AssetManager::getEnemyMeta(const std::string &id) const {

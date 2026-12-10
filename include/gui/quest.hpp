@@ -10,6 +10,8 @@ public:
 
   void accept();
   void advance(int amount = 1);
+  // The state the server gives (QUESTS)
+  void setState(QuestStatus status, int current, int target);
 
   const std::string &getId() const;
   const std::string &getTitle() const;

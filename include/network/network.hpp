@@ -31,6 +31,12 @@ struct Fight {
   bool riposte{}; // set by DEFEND: the next ATTACK deals 50% more damage
 };
 
+// The place world.json gives an item: a room, or the stock of a vendor NPC
+struct ItemHome {
+  std::string room{};   // empty if the item is in a stock
+  std::string vendor{}; // empty if the item is in a room
+};
+
 // A quest the player accepted (data in world.json "quests")
 struct QuestProgress {
   std::string id{};
@@ -63,7 +69,7 @@ struct RateWindow {
 };
 
 // Abuse thresholds: legitimate play stays far below them (the GUI sends at
-// most 3 commands for one action).
+// most 6 commands for one action: the action, then the refreshes).
 constexpr int FLOOD_MAX_COMMANDS{20}; // per client, per FLOOD_WINDOW
 constexpr std::chrono::seconds FLOOD_WINDOW{1};
 constexpr int RAPID_MAX_CONNECTIONS{10}; // per IP, per RAPID_WINDOW
@@ -136,6 +142,10 @@ public:
   std::unordered_map<std::string, Group> groups{};
   unsigned int group_counter{}; // to build unique group ids
   std::unordered_map<std::string, std::vector<std::string>> room_items{};
+  // Items a vendor can hand out (BUY), per NPC id, like room_items
+  std::unordered_map<std::string, std::vector<std::string>> npc_stock{};
+  // Where world.json places each item: a used item goes back there (USE)
+  std::unordered_map<std::string, ItemHome> item_home{};
   // Rapid connection detection, per IP address
   std::unordered_map<std::string, RateWindow> connections_rate{};
 
@@ -189,7 +199,14 @@ private:
   void quests(Client &client, Command &command);
   void advance_quests(Client &client, std::string_view type,
                       std::string_view target);
+  const nlohmann::json *accept_next_quest(Client &client,
+                                          const std::string &giver);
   void take(Client &client, Command &command);
   void drop(Client &client, Command &command);
+  void use(Client &client, Command &command);
+  void buy(Client &client, Command &command);
+  void train(Client &client, Command &command);
+  void rest(Client &client, Command &command);
+  void return_home(const std::string &item);
   void load_room_items();
 };
