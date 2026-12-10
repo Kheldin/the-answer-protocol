@@ -201,11 +201,12 @@ void GameApp::sendNetworkCommand(const std::string &cmd) {
 
   if (cmd.starts_with("say ")) {
     std::string msg = cmd.substr(4);
-    ChatTab tab = (_chatChannel == "ROOM")    ? ChatTab::ROOM
-                  : (_chatChannel == "GROUP") ? ChatTab::GROUP
-                                              : ChatTab::GLOBAL;
+    const std::string channel = _chatBox.GetChatChannel();
+    ChatTab tab = (channel == "ROOM")    ? ChatTab::ROOM
+                  : (channel == "GROUP") ? ChatTab::GROUP
+                                         : ChatTab::GLOBAL;
     _chatBox.AddMessage(tab, _player.getName(), msg, WHITE);
-    serverCmd = "CHAT " + _chatChannel + " " + msg;
+    serverCmd = "CHAT " + channel + " " + msg;
   } else if (cmd.starts_with("whisper ")) {
     serverCmd = "CHAT GROUP " + cmd.substr(8);
   } else if (keyword == "MOVE" && !argument.empty()) {
@@ -470,9 +471,11 @@ void GameApp::handleLook(const JsonValue &j) {
       known ? parseProtocolRoom(roomId) : _world.GetCurrentRoom();
 
   // The screen follows the server, unless a MOVE is on its way
-  if (known && !isMovePending()) {
-    _world.SyncRoom(room);
-    _serverRoom = roomId;
+  if (!isMovePending()) {
+    if (known)
+      _world.SyncRoom(room);
+    if (!roomId.empty())
+      _serverRoom = roomId;
   }
 
   _roomTitle = rObj["name"].asString(roomId);
@@ -641,7 +644,7 @@ void GameApp::spawnDroppedItem(const std::string &rawName, Rooms room,
   ItemType type = ItemType::CONSUMABLE;
   Texture2D tex = _manager.getWheyTexture();
   int val = 25;
-  std::string cleanName = "Whey Protein";
+  std::string cleanName = rawName;
 
   const ItemMeta *meta = _manager.getItemMeta(rawName);
   if (meta) {
@@ -752,12 +755,7 @@ void GameApp::Update(float dt) {
       _showLogs = !_showLogs;
     }
     if (IsKeyPressed(KEY_TAB)) {
-      if (_chatChannel == "GLOBAL")
-        _chatChannel = "ROOM";
-      else if (_chatChannel == "ROOM")
-        _chatChannel = "GROUP";
-      else
-        _chatChannel = "GLOBAL";
+      _chatBox.CycleChatTab();
     }
   }
 
@@ -876,7 +874,7 @@ void GameApp::drawScene() {
 
   _questLog.DrawTracker(_screenWidth);
   HudRenderer::DrawServerStats(_screenWidth, _roomPlayersCount,
-                               _serverPlayersCount, _chatChannel);
+                               _serverPlayersCount, _chatBox.GetChatChannel());
   if (_showLogs) {
     HudRenderer::DrawServerLogs(_screenWidth, _screenHeight, _serverLogs,
                                 _chatBox.IsFocused());
@@ -932,11 +930,4 @@ void GameApp::drawScene() {
     UiFont::Draw("NON [Esc]", static_cast<int>(noBtn.x + 30),
                  static_cast<int>(noBtn.y + 10), 18, WHITE);
   }
-  Vector2 m = GetMousePosition();
-  std::string mouseTxt = "X: " + std::to_string(static_cast<int>(m.x)) +
-                         " | Y: " + std::to_string(static_cast<int>(m.y));
-  int boxX = std::min(static_cast<int>(m.x) + 15, _screenWidth - 145);
-  int boxY = std::min(static_cast<int>(m.y) + 15, _screenHeight - 35);
-  DrawRectangle(boxX, boxY, 500, 26, Fade(BLACK, 0.85f));
-  UiFont::Draw(mouseTxt.c_str(), boxX + 8, boxY + 5, 16, WHITE);
 }

@@ -62,11 +62,11 @@ void HudRenderer::DrawControlsBox(int screenHeight) {
 
   UiFont::Draw("CONTROLS", boxX + 15, boxY + 10, 18, YELLOW);
   UiFont::Draw("[Arrows]  Move", boxX + 15, boxY + 38, 16, LIGHTGRAY);
-  UiFont::Draw("[E/Enter] Interact", boxX + 15, boxY + 60, 16, LIGHTGRAY);
+  UiFont::Draw("[E]       Interact", boxX + 15, boxY + 60, 16, LIGHTGRAY);
   UiFont::Draw("[I]       Inventory", boxX + 15, boxY + 82, 16, LIGHTGRAY);
   UiFont::Draw("[Q]       Quests / Tasks", boxX + 15, boxY + 104, 16,
                LIGHTGRAY);
-  UiFont::Draw("[T]       Chat", boxX + 15, boxY + 126, 16, LIGHTGRAY);
+  UiFont::Draw("[Enter]   Chat", boxX + 15, boxY + 126, 16, LIGHTGRAY);
   UiFont::Draw("[L]       Server Logs", boxX + 15, boxY + 148, 16, LIGHTGRAY);
   UiFont::Draw("[ESC]     Close / Quit", boxX + 15, boxY + 170, 16, LIGHTGRAY);
 }
