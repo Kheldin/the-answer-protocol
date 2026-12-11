@@ -41,44 +41,12 @@
     "testo": {
       "name": "Testo",
       "description": "Increases attack damage by 25.",
-      "type": "BOOSTER",
-      "value": 25,
+      "type": "CONSUMABLE",
+      "value": 10,
       "obtainable": true,
       "texture": "src/gui/assets/items/testo.png"
     },
     "supplements": {
-      "name": "Supplements",
-      "description": "Restores 20 HP / Energy.",
-      "type": "CONSUMABLE",
-      "value": 20,
-      "obtainable": true,
-      "texture": "src/gui/assets/items/supplements.png"
-    },
-    "shop_whey": {
-      "name": "Whey Protein",
-      "description": "Restores 25 HP / Energy.",
-      "type": "CONSUMABLE",
-      "value": 25,
-      "obtainable": true,
-      "texture": "src/gui/assets/items/whey.png"
-    },
-    "shop_creatine": {
-      "name": "Creatine",
-      "description": "Restores 15 HP / Energy.",
-      "type": "CONSUMABLE",
-      "value": 15,
-      "obtainable": true,
-      "texture": "src/gui/assets/items/creatine.png"
-    },
-    "shop_testo": {
-      "name": "Testo",
-      "description": "Increases attack damage by 25.",
-      "type": "BOOSTER",
-      "value": 25,
-      "obtainable": true,
-      "texture": "src/gui/assets/items/testo.png"
-    },
-    "shop_supplements": {
       "name": "Supplements",
       "description": "Restores 20 HP / Energy.",
       "type": "CONSUMABLE",
@@ -104,7 +72,6 @@
       "dialogue": [
         "Besoin de Whey ou de Creatine pour ta seance ?"
       ],
-      "stock": ["shop_whey", "shop_creatine", "shop_testo", "shop_supplements"],
       "stats": { "hp": 50, "damage": 5 }
     },
     "sparring_partner": {
@@ -161,14 +128,18 @@
       ]
     },
     "locker_room": {
-      "name": "Locker Room",
+      "name": "Locker_Room",
       "description": "Changing room with showers and lockers.",
       "background": "src/gui/assets/background/lockerroom.png",
       "exits": { "east": "reception", "west": "pool" },
       "npcs": [],
       "items": ["whey"],
-      "rest": 30,
-      "hitboxes": []
+      "hitboxes": [
+        [200.0, 0.0, 1.0, 10000.0],
+        [330.0, 0.0, 1250.0, 704.0],
+        [0.0, 765.0, 100000.0, 1000.0],
+        [1770.0, 0.0, 100.0, 1000.0]
+      ]
     },
     "pool": {
       "name": "Pool",
@@ -177,7 +148,12 @@
       "exits": { "east": "locker_room", "west": "climbing" },
       "npcs": ["pool_shark"],
       "items": [],
-      "hitboxes": []
+      "hitboxes": [
+        [0.0, 386.0, 10500.0, 8300.0],
+        [288.0, 0.0, 1322.0, 350.0],
+        [150.0, 0.0, 1.0, 1000.0],
+        [1755.0, 0.0, 1.0, 1000.0]
+      ]
     },
     "climbing": {
       "name": "Climbing Wall",
@@ -186,7 +162,11 @@
       "exits": { "east": "pool", "west": "sauna" },
       "npcs": [],
       "items": ["supplements"],
-      "hitboxes": []
+      "hitboxes": [
+        [430.0, 0.0, 1050.0, 830.0],
+        [0.0, 900.0, 10500.0, 8300.0],
+        [1755.0, 0.0, 10500.0, 8300.0]
+      ]
     },
     "sauna": {
       "name": "Sauna",
@@ -195,7 +175,11 @@
       "exits": { "east": "climbing", "south": "cardio", "west": "massage" },
       "npcs": [],
       "items": [],
-      "hitboxes": []
+      "hitboxes": [
+        [430.0, 0.0, 1050.0, 830.0],
+        [0.0, 900.0, 10500.0, 8300.0],
+        [1755.0, 0.0, 10500.0, 8300.0]
+      ]
     },
     "massage": {
       "name": "Massage",
@@ -204,7 +188,12 @@
       "exits": { "east": "sauna" },
       "npcs": [],
       "items": [],
-      "hitboxes": []
+      "hitboxes": [
+        [430.0, 0.0, 1050.0, 830.0],
+        [0.0, 900.0, 10500.0, 8300.0],
+        [1755.0, 0.0, 10500.0, 8300.0],
+        [159.0, 0.0, 1.0, 1000.0]
+      ]
     },
     "cardio": {
       "name": "Cardio",
@@ -213,12 +202,10 @@
       "exits": { "north": "sauna", "west": "muscu" },
       "npcs": ["cardio_queen"],
       "items": ["creatine"],
-      "machines": {
-        "treadmill": { "name": "Treadmill", "energy": 25, "xp": 50 }
-      },
       "hitboxes": [
         [0.0, 446.0, 7000.0, 1.0],
-        [155.0, 0.0, 1500.0, 380.0]
+        [155.0, 0.0, 1500.0, 380.0],
+        [1805.0, 0.0, 1.0, 1000.0]
       ]
     },
     "muscu": {
@@ -228,10 +215,6 @@
       "exits": { "west": "reception", "east": "cardio" },
       "npcs": ["sparring_partner"],
       "items": ["testo"],
-      "machines": {
-        "bench": { "name": "Bench Press", "energy": 25, "xp": 50 },
-        "press": { "name": "Leg Press", "energy": 25, "xp": 50 }
-      },
       "hitboxes": [
         [28.0, 400.0, 730.0, 11000.0],
         [940.0, 400.0, 7300.0, 11000.0],
@@ -250,7 +233,14 @@
       "exits": { "north": "reception" },
       "npcs": ["partner"],
       "items": [],
-      "hitboxes": []
+      "hitboxes": [
+        [150.0, 0.0, 1.0, 10000.0],
+        [800.0, 0.0, 1.0, 10000.0],
+        [925.0, 520.0, 30000.0, 280.0],
+        [1130.0, 0.0, 1000.0, 500.0],
+        [800.0, 1032.0, 1000.0, 1000.0],
+        [1530.0, 0.0, 1000.0, 1000.0]
+      ]
     }
   },
   "quests": [
@@ -266,47 +256,11 @@
     {
       "id": "protein_up",
       "title": "Fuel the Machine",
-      "description": "Buy a supplement from the vendor at the reception.",
-      "type": "BUY",
-      "target": "coach_shop",
+      "description": "Obtain Whey Protein.",
+      "type": "TAKE",
+      "target": "whey",
       "giver": "receptionist",
       "reward_xp": 30
-    },
-    {
-      "id": "use_bench",
-      "title": "Chest Pump",
-      "description": "Use the bench press machine in the Muscu room.",
-      "type": "TRAIN",
-      "target": "bench",
-      "giver": "receptionist",
-      "reward_xp": 10
-    },
-    {
-      "id": "use_press",
-      "title": "Leg Day",
-      "description": "Use the leg press machine in the Muscu room.",
-      "type": "TRAIN",
-      "target": "press",
-      "giver": "receptionist",
-      "reward_xp": 10
-    },
-    {
-      "id": "use_treadmill",
-      "title": "Endurance Run",
-      "description": "Use the treadmill in the Cardio room.",
-      "type": "TRAIN",
-      "target": "treadmill",
-      "giver": "receptionist",
-      "reward_xp": 10
-    },
-    {
-      "id": "take_shower",
-      "title": "Post-Workout Shower",
-      "description": "Take a shower in the Locker Room to recover energy.",
-      "type": "REST",
-      "target": "locker_room",
-      "giver": "receptionist",
-      "reward_xp": 40
     },
     {
       "id": "heavy_weight",
