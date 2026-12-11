@@ -99,14 +99,19 @@ void AssetManager::LoadAll(const std::string &jsonPath) {
         cardio_hitboxes = boxes;
       } else if (roomId == "pool") {
         poolTexture["background"] = bgTex;
+        pool_hitboxes = boxes;
       } else if (roomId == "climbing") {
         climbingTexture["background"] = bgTex;
+        climbing_hitboxes = boxes;
       } else if (roomId == "sauna") {
         saunaTexture["background"] = bgTex;
+        sauna_hitboxes = boxes;
       } else if (roomId == "massage") {
         massageTexture["background"] = bgTex;
+        massage_hitboxes = boxes;
       } else if (roomId == "parking") {
         parkingTexture["background"] = bgTex;
+        parking_hitboxes = boxes;
       }
     }
   }
