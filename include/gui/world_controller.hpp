@@ -61,8 +61,6 @@ private:
       _climbing, _sauna, _massage, _parking;
   std::unique_ptr<InteractiveButton> _npcButton, _shopButton, _fightButton,
       _showerButton, _partnerButton;
-  // One enemy per room, as in world.json: muscu, cardio, pool
-  std::unique_ptr<InteractiveButton> _cardioFightButton, _poolFightButton;
   const AssetManager *_manager{nullptr};
   std::unique_ptr<InteractiveButton> _pressButton, _benchButton,
       _treadmillButton;
