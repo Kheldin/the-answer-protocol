@@ -26,8 +26,6 @@ void WorldController::Init(AssetManager &manager, int screenWidth,
       1650.0f, 570.0f, "Hi man, I'm Marco what's up!\n Have a great session.");
   _shopButton = makeBtn(1200.0f, 120.0f, "");
   _fightButton = makeBtn(600.0f, 700.0f, "");        // Iron Challenger (muscu)
-  _cardioFightButton = makeBtn(1300.0f, 450.0f, ""); // Cardio Queen
-  _poolFightButton = makeBtn(900.0f, 650.0f, "");    // Pool Shark
   _showerButton = makeBtn(50.0f, 440.0f, "Shower taken ! (+30 Energy)");
 
   _pressButton = makeBtn(680.0f, 110.0f, "");
@@ -79,7 +77,6 @@ void WorldController::Update(int screenWidth, int screenHeight,
   bool inLockerRoom = (_currentRoom == Rooms::LockerRoom) && canInteract;
   bool inMuscu = (_currentRoom == Rooms::Muscu) && canInteract;
   bool inCardio = (_currentRoom == Rooms::Cardio) && canInteract;
-  bool inPool = (_currentRoom == Rooms::Pool) && canInteract;
 
   if (miniGames.ConsumeRespawn()) {
     Respawn();
@@ -92,8 +89,6 @@ void WorldController::Update(int screenWidth, int screenHeight,
   _pressButton->Update(playerHitbox, inMuscu);
   _benchButton->Update(playerHitbox, inMuscu);
   _treadmillButton->Update(playerHitbox, inCardio);
-  _cardioFightButton->Update(playerHitbox, inCardio);
-  _poolFightButton->Update(playerHitbox, inPool);
   _partnerButton->Update(playerHitbox, inParking);
 
   static bool wasNpcTalking = false;
@@ -170,8 +165,6 @@ void WorldController::Update(int screenWidth, int screenHeight,
     miniGames.TryStartFight(player, *enemy);
   };
   checkFight(*_fightButton, "sparring_partner");
-  checkFight(*_cardioFightButton, "cardio_queen");
-  checkFight(*_poolFightButton, "pool_shark");
 
   if (canInteract && !IsTalking()) {
     if (IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_DOWN) ||
@@ -472,16 +465,12 @@ void WorldController::DrawRoom(int screenWidth, int screenHeight) const {
     _cardio->draw();
     _treadmillButton->Draw(_buttonsTex, _bframeWidth, _bframeHeight,
                            _cropOffset);
-    _cardioFightButton->Draw(_buttonsTex, _bframeWidth, _bframeHeight,
-                             _cropOffset);
     break;
   case Rooms::Climbing:
     _climbing->draw();
     break;
   case Rooms::Pool:
     _pool->draw();
-    _poolFightButton->Draw(_buttonsTex, _bframeWidth, _bframeHeight,
-                           _cropOffset);
     break;
   case Rooms::Sauna:
     _sauna->draw();
