@@ -492,8 +492,18 @@ void GameApp::handleLook(const JsonValue &j) {
 
   std::vector<std::string> itemNames;
   if (j.contains("items") && j["items"].isArray()) {
-    std::erase_if(_droppedItems,
-                  [room](const WorldItem &wi) { return wi.room == room; });
+    // Keep the drop coordinates of items already on the floor in this room,
+    // and only spawn items on the floor outside the reception shop unless they
+    // were explicitly dropped there.
+    std::vector<WorldItem> existing;
+    for (auto it = _droppedItems.begin(); it != _droppedItems.end();) {
+      if (it->room == room) {
+        existing.push_back(std::move(*it));
+        it = _droppedItems.erase(it);
+      } else {
+        ++it;
+      }
+    }
     float offsetX = 0.0f;
     for (const auto &itemEntry : j["items"].asArray()) {
       std::string itemId = itemEntry.isString()
@@ -502,8 +512,14 @@ void GameApp::handleLook(const JsonValue &j) {
       const ItemMeta *meta = _manager.getItemMeta(itemId);
       std::string displayName = meta ? meta->name : itemId;
       itemNames.push_back(displayName);
-      spawnDroppedItem(displayName, room, {420.0f + offsetX, 520.0f});
-      offsetX += 90.0f;
+      auto prev = std::ranges::find(existing, displayName, &WorldItem::name);
+      if (prev != existing.end()) {
+        _droppedItems.push_back(std::move(*prev));
+        existing.erase(prev);
+      } else if (roomId != "reception") {
+        spawnDroppedItem(displayName, room, {420.0f + offsetX, 520.0f});
+        offsetX += 90.0f;
+      }
     }
   }
 
