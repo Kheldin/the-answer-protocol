@@ -81,7 +81,6 @@ void WorldController::Update(int screenWidth, int screenHeight,
   bool inCardio = (_currentRoom == Rooms::Cardio) && canInteract;
   bool inPool = (_currentRoom == Rooms::Pool) && canInteract;
 
-  // Defeated in a fight: wake up in the reception (the server does the same)
   if (miniGames.ConsumeRespawn()) {
     Respawn();
   }
@@ -97,8 +96,6 @@ void WorldController::Update(int screenWidth, int screenHeight,
   _poolFightButton->Update(playerHitbox, inPool);
   _partnerButton->Update(playerHitbox, inParking);
 
-  // A quest giver: QUEST gets (or shows) its quest, then TALK, which can
-  // complete one. The dialog shows the server's TALK reply.
   static bool wasNpcTalking = false;
   bool npcTalking = _npcButton->getIsTalking();
   if (npcTalking && !wasNpcTalking) {
@@ -119,7 +116,6 @@ void WorldController::Update(int screenWidth, int screenHeight,
     bool sameRoom = (droppedItems[i].room == _currentRoom) && canInteract;
     droppedItems[i].pickupButton.Update(playerHitbox, sameRoom);
 
-    // The item leaves the floor at once; INVENTORY then shows it held
     if (sameRoom && droppedItems[i].pickupButton.getIsTalking()) {
       sendCmd("take " + droppedItems[i].name);
       droppedItems.erase(droppedItems.begin() + i);
@@ -128,15 +124,12 @@ void WorldController::Update(int screenWidth, int screenHeight,
     }
   }
 
-  // Douche: the server restores the energy (REST)
   bool isShowering = _showerButton->getIsTalking();
   if (isShowering && !_wasShowering) {
     sendCmd("REST");
   }
   _wasShowering = isShowering;
 
-  // A machine (world.json "machines"): the server spends the energy and
-  // gives the XP (TRAIN); the animation stops if it refuses.
   auto checkMachine = [&](InteractiveButton &btn, ExerciseType type,
                           const std::string &machineId) {
     if (!btn.getIsTalking())
@@ -155,12 +148,11 @@ void WorldController::Update(int screenWidth, int screenHeight,
   checkMachine(*_benchButton, ExerciseType::BENCH, "bench");
   checkMachine(*_treadmillButton, ExerciseType::SPRINT, "treadmill");
 
-  // Ouverture Shop / Combat
   if (_shopButton->getIsTalking()) {
     _shopButton->setIsTalking(false);
     miniGames.OpenShop();
   }
-  // Each fight button starts a fight against its room's enemy (world.json)
+
   auto checkFight = [&](InteractiveButton &btn, const std::string &enemyId) {
     if (!btn.getIsTalking())
       return;
@@ -181,7 +173,6 @@ void WorldController::Update(int screenWidth, int screenHeight,
   checkFight(*_cardioFightButton, "cardio_queen");
   checkFight(*_poolFightButton, "pool_shark");
 
-  // Déplacements & Collisions
   if (canInteract && !IsTalking()) {
     if (IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_DOWN) ||
         IsKeyDown(KEY_UP)) {
@@ -265,7 +256,6 @@ void WorldController::Update(int screenWidth, int screenHeight,
 
   HandleRoomTransitions();
 
-  // The GUI sends the room; GameApp turns it into the exit's direction
   if (_currentRoom != _previousRoom) {
     sendCmd("MOVE " + roomToProtocolName(_currentRoom));
     _previousRoom = _currentRoom;
@@ -286,8 +276,6 @@ void WorldController::Update(int screenWidth, int screenHeight,
   _destRec.height = _frameRec.height * _scale;
 }
 
-// The server moves a defeated player itself, so _previousRoom is set too:
-// no MOVE is sent for this jump (reception is not an exit of every room).
 void WorldController::Respawn() {
   _currentRoom = Rooms::Reception;
   _previousRoom = Rooms::Reception;
@@ -298,26 +286,22 @@ void WorldController::Respawn() {
   _frameFaces = true;
 }
 
-// The server is the reference for the room: if the screen shows another one
-// (a MOVE refused, or typed in the chat), the player appears in the
-// server's room, where one of its doors brings them (clear of the walls).
 void WorldController::SyncRoom(Rooms room) {
   if (room == _currentRoom) {
     return;
   }
   _currentRoom = room;
   _previousRoom = room;
-  Vector2 arrival{.x = 1650.0f,
-                  .y = 270.0f}; // the locker room, pool, climbing...
+  Vector2 arrival{.x = 1650.0f, .y = 270.0f};
   switch (room) {
   case Rooms::Reception:
-    arrival = {.x = 900.0f, .y = 600.0f}; // where a defeated player wakes up
+    arrival = {.x = 900.0f, .y = 600.0f};
     break;
   case Rooms::Muscu:
     arrival = {.x = 100.0f, .y = 170.0f};
     break;
   case Rooms::Cardio:
-    arrival = {.x = 1650.0f, .y = 240.0f};
+    arrival = {.x = 1700.0f, .y = 240.0f};
     break;
   case Rooms::Parking:
     arrival = {.x = 920.0f, .y = 300.0f};
@@ -367,11 +351,11 @@ void WorldController::HandleRoomTransitions() {
     if (_destRec.y < 160 && _destRec.x > 150 && _destRec.x < 270) {
       _currentRoom = Rooms::Pool;
       _destRec.x = 1650;
-      _destRec.y = 270;
+      _destRec.y = 200;
     }
     if (_destRec.y < 160 && _destRec.x > 1650 && _destRec.x < 1850) {
       _currentRoom = Rooms::Reception;
-      _destRec.x = 200; // x = 220 put the feet inside the desk hitbox
+      _destRec.x = 200;
       _destRec.y = 250;
     }
     _scale = 0.6f;
@@ -398,7 +382,7 @@ void WorldController::HandleRoomTransitions() {
     if (_destRec.y < 160 && _destRec.x > 1650 && _destRec.x < 1850) {
       _currentRoom = Rooms::Pool;
       _destRec.x = 250;
-      _destRec.y = 180;
+      _destRec.y = 200;
     }
     _scale = 0.8f;
     break;
@@ -413,14 +397,14 @@ void WorldController::HandleRoomTransitions() {
       _destRec.x = 180;
       _destRec.y = 230;
     }
-    if (_destRec.y > 900 && _destRec.x > 800 && _destRec.x < 1000) {
-      _currentRoom = Rooms::Cardio;
-      _destRec.x = 1650;
-      _destRec.y = 240; // y = 270 put the feet on the wall at y = 446
-    }
     _scale = 0.8f;
     break;
   case Rooms::Massage:
+    if (_destRec.y < 160 && _destRec.x > 150 && _destRec.x < 270) {
+      _currentRoom = Rooms::Cardio;
+      _destRec.x = 1700;
+      _destRec.y = 240;
+    }
     if (_destRec.y < 160 && _destRec.x > 1550 && _destRec.x < 1750) {
       _currentRoom = Rooms::Sauna;
       _destRec.x = 180;
@@ -435,9 +419,9 @@ void WorldController::HandleRoomTransitions() {
       _destRec.y = 180;
     }
     if (_destRec.y < 160 && _destRec.x > 1650 && _destRec.x < 1850) {
-      _currentRoom = Rooms::Sauna;
-      _destRec.x = 900;
-      _destRec.y = 850;
+      _currentRoom = Rooms::Massage;
+      _destRec.x = 180;
+      _destRec.y = 350;
     }
     _scale = 0.6f;
     break;
