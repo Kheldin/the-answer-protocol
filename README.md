@@ -374,9 +374,9 @@ Implemented per RFC 6.1.2 and Subject V.1. All seven quests are defined in
 
 The gym world (`data/world.json`) contains **9 interconnected rooms** forming a
 7-room full circuit plus **2 optional branches** (`massage` and `parking`),
-**6 NPCs** across **3 distinct roles**, **8 unique item instances** (4 placed in
-rooms + 4 in vendor stock), and **7 quests**. Players spawn and respawn in
-`reception`.
+**6 NPCs** across **3 distinct roles**, **4 unique items** (stocked at the
+reception supplement shop, obtainable via both `BUY` and RFC `TAKE`), and
+**7 quests**. Players spawn and respawn in `reception`.
 
 ### World Map
 
@@ -402,22 +402,22 @@ rooms + 4 in vendor stock), and **7 quests**. Players spawn and respawn in
 
 | Room ID | Exits | NPCs | Starting Items | Machines / Rest |
 |---|---|---|---|---|
-| `reception` | `west: locker_room`, `east: muscu`, `south: parking` | `receptionist` (`quest_giver`), `coach_shop` (`merchant`) | — *(vendor stock: `shop_whey`, `shop_creatine`, `shop_testo`, `shop_supplements`)* | — |
-| `locker_room` | `east: reception`, `west: pool` | — | `whey` | `rest: 30` |
+| `reception` | `west: locker_room`, `east: muscu`, `south: parking` | `receptionist` (`quest_giver`), `coach_shop` (`merchant`) | `whey`, `creatine`, `testo`, `supplements` *(in `coach_shop` stock; obtainable via `BUY` or `TAKE`)* | — |
+| `locker_room` | `east: reception`, `west: pool` | — | — | `rest: 30` |
 | `pool` | `east: locker_room`, `west: climbing` | `pool_shark` (`enemy`, 140 HP) | — | — |
-| `climbing` | `east: pool`, `west: sauna` | — | `supplements` | — |
+| `climbing` | `east: pool`, `west: sauna` | — | — | — |
 | `sauna` | `east: climbing`, `south: cardio`, `west: massage` | — | — | — |
 | `massage` | `east: sauna` *(optional branch)* | — | — | — |
-| `cardio` | `north: sauna`, `west: muscu` | `cardio_queen` (`enemy`, 60 HP) | `creatine` | `treadmill` (25 HP → 50 XP) |
-| `muscu` | `west: reception`, `east: cardio` | `sparring_partner` (`enemy`, 100 HP) | `testo` | `bench`, `press` (25 HP → 50 XP) |
+| `cardio` | `north: sauna`, `west: muscu` | `cardio_queen` (`enemy`, 60 HP) | — | `treadmill` (25 HP → 50 XP) |
+| `muscu` | `west: reception`, `east: cardio` | `sparring_partner` (`enemy`, 100 HP) | — | `bench`, `press` (25 HP → 50 XP) |
 | `parking` | `north: reception` *(optional branch)* | `partner` (`quest_giver`) | — | — |
 
-| Item Kind | Room Instance | Vendor Stock Instance | Display Name | Type & Effect (`USE`) |
-|---|---|---|---|---|
-| Whey | `whey` (`locker_room`) | `shop_whey` (`coach_shop`) | `Whey Protein` | `CONSUMABLE` (+25 HP) |
-| Creatine | `creatine` (`cardio`) | `shop_creatine` (`coach_shop`) | `Creatine` | `CONSUMABLE` (+15 HP) |
-| Supplements | `supplements` (`climbing`) | `shop_supplements` (`coach_shop`) | `Supplements` | `CONSUMABLE` (+20 HP) |
-| Testo | `testo` (`muscu`) | `shop_testo` (`coach_shop`) | `Testo` | `BOOSTER` (+25 damage) |
+| Item ID | Starting Location | Display Name | Type & Effect (`USE`) |
+|---|---|---|---|
+| `whey` | `coach_shop` (`reception`) | `Whey Protein` | `CONSUMABLE` (+25 HP) |
+| `creatine` | `coach_shop` (`reception`) | `Creatine` | `CONSUMABLE` (+15 HP) |
+| `supplements` | `coach_shop` (`reception`) | `Supplements` | `CONSUMABLE` (+20 HP) |
+| `testo` | `coach_shop` (`reception`) | `Testo` | `BOOSTER` (+25 damage) |
 
 ### Startup Validation (`src/network/world_check.cpp`)
 
@@ -555,11 +555,12 @@ GROUP LEAVE                              # <- EVT GROUP LEAVE alice
 ### 2. Dynamic Unique Items and Disconnect Cleanup
 
 ```text
-# Terminal 2 (alice, in muscu)           # Terminal 3 (bob, moves east to muscu)
-TAKE Testo                               MOVE east
-# -> OK taken=testo                      LOOK        # items: [] (no duplication)
-INVENTORY                                TAKE testo  # -> ERR 404 ITEM_NOT_FOUND
+# Terminal 2 (alice, in reception)       # Terminal 3 (bob, in reception)
+TAKE Testo                               LOOK        # items: ["whey","creatine","supplements"]
+# -> OK taken=testo                      TAKE testo  # -> ERR 404 ITEM_NOT_FOUND
+INVENTORY
 # -> OK ["testo"]
+MOVE east                                MOVE east
 DROP testo                               LOOK        # items: ["testo"]
 # -> OK dropped=testo
 TAKE testo

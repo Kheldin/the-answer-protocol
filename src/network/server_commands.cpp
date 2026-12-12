@@ -534,16 +534,39 @@ void Server::take(Client &client, Command &command) {
   }
   std::vector<std::string> &here{room_items[client.player.room]};
   auto item{find_item(here, command.payload)};
-  if (item == here.end()) {
-    send_msg(client, not_found);
+  if (item != here.end()) {
+    std::string res{std::format("OK taken={}\n", *item)};
+    log_world("item_taken", client, {{"item", *item}});
+    client.player.inventory.push_back(std::move(*item));
+    here.erase(item);
+    send_msg(client, res);
+    advance_quests(client, "TAKE", client.player.inventory.back());
     return;
   }
-  std::string res{std::format("OK taken={}\n", *item)};
-  log_world("item_taken", client, {{"item", *item}});
-  client.player.inventory.push_back(std::move(*item));
-  here.erase(item);
-  send_msg(client, res);
-  advance_quests(client, "TAKE", client.player.inventory.back());
+  // RFC clients have no BUY command: allow TAKE on a vendor's stock in the room
+  const json room = world_data()
+                        .value("rooms", json::object())
+                        .value(client.player.room, json::object());
+  for (const auto &npc : room.value("npcs", json::array())) {
+    const std::string npc_id{npc.get<std::string>()};
+    const auto stock{npc_stock.find(npc_id)};
+    if (stock == npc_stock.end()) {
+      continue;
+    }
+    auto stocked{find_item(stock->second, command.payload)};
+    if (stocked == stock->second.end()) {
+      continue;
+    }
+    const std::string id{std::move(*stocked)};
+    stock->second.erase(stocked);
+    client.player.inventory.push_back(id);
+    log_world("item_taken", client, {{"item", id}, {"npc", npc_id}});
+    send_msg(client, std::format("OK taken={}\n", id));
+    advance_quests(client, "TAKE", id);
+    advance_quests(client, "BUY", npc_id);
+    return;
+  }
+  send_msg(client, not_found);
 }
 
 void Server::drop(Client &client, Command &command) {
@@ -585,13 +608,24 @@ void Server::look(Client &client, Command &command) {
     }
   }
 
+  // Include vendor stock in LOOK so RFC clients see obtainable items in the
+  // room alongside dropped items.
+  std::vector<std::string> visible_items{room_items[room_id]};
+  for (const auto &npc : room.value("npcs", json::array())) {
+    const auto stock{npc_stock.find(npc.get<std::string>())};
+    if (stock != npc_stock.end()) {
+      visible_items.insert(visible_items.end(), stock->second.begin(),
+                           stock->second.end());
+    }
+  }
+
   nlohmann::ordered_json res{{"room",
                               {{"id", room_id},
                                {"name", room.value("name", "")},
                                {"description", room.value("description", "")},
                                {"exits", room.value("exits", json::object())}}},
                              {"players", players},
-                             {"items", room_items[room_id]},
+                             {"items", visible_items},
                              {"npcs", room.value("npcs", json::array())}};
 
   std::string msg{std::format("OK {}\n", res.dump())};
