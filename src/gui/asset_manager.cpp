@@ -29,6 +29,12 @@ void AssetManager::LoadAll(const std::string &jsonPath) {
       left_fightTexture = LoadTexture(ui["fight_left"].asString().c_str());
     if (ui.contains("fight_right"))
       right_fightTexture = LoadTexture(ui["fight_right"].asString().c_str());
+    if (ui.contains("bench"))
+      benchTexture = LoadTexture(ui["bench"].asString().c_str());
+    if (ui.contains("squats"))
+      squatsTexture = LoadTexture(ui["squats"].asString().c_str());
+    if (ui.contains("sprint"))
+      sprintTexture = LoadTexture(ui["sprint"].asString().c_str());
   }
 
   if (data.contains("items")) {
@@ -196,6 +202,9 @@ void AssetManager::UnloadAll() {
   safeUnload(fightTexture);
   safeUnload(left_fightTexture);
   safeUnload(right_fightTexture);
+  safeUnload(benchTexture);
+  safeUnload(squatsTexture);
+  safeUnload(sprintTexture);
   safeUnload(wheyTexture);
   safeUnload(creatineTexture);
   safeUnload(testoTexture);

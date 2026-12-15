@@ -33,8 +33,17 @@ public:
   bool IsFighting() const { return _isFighting; }
   bool IsExercising() const { return _activeExercise != ExerciseType::NONE; }
 
-  void OpenShop() { _isShopOpen = true; }
+  void OpenShop() {
+    _isShopOpen = true;
+    _shopFeedback.clear();
+    _shopFeedbackTimer = 0.0f;
+  }
   void CloseShop() { _isShopOpen = false; }
+  void OnShopReply(bool ok, const std::string &msg) {
+    _shopFeedback = msg;
+    _shopFeedbackOk = ok;
+    _shopFeedbackTimer = 2.5f;
+  }
 
   // The animation of a machine: the caller sends TRAIN, and CancelExercise()
   // stops it if the server refuses.
@@ -78,15 +87,18 @@ private:
   enum class Action { NONE, ATTACK, DEFEND, FLEE };
   void Send(Action action, const CommandCallback &sendCmd);
 
-  // Shop
+  // Shop (couvre toute la carte produit + le bouton d'achat)
   Texture2D _shopTex{};
   float _shopScale{0.7f};
   bool _isShopOpen{false};
-  Rectangle _item1{615.0f, 491.0f, 310.0f, 55.0f};
-  Rectangle _item2{615.0f, 818.0f, 310.0f, 55.0f};
-  Rectangle _item3{1165.0f, 491.0f, 310.0f, 55.0f};
-  Rectangle _item4{1182.0f, 818.0f, 290.0f, 55.0f};
+  Rectangle _item1{450.0f, 220.0f, 490.0f, 335.0f};
+  Rectangle _item2{450.0f, 565.0f, 490.0f, 325.0f};
+  Rectangle _item3{980.0f, 220.0f, 490.0f, 335.0f};
+  Rectangle _item4{980.0f, 565.0f, 490.0f, 325.0f};
   float _shopClickTimers[4]{0.0f, 0.0f, 0.0f, 0.0f};
+  std::string _shopFeedback;
+  bool _shopFeedbackOk{true};
+  float _shopFeedbackTimer{0.0f};
 
   // Exercices
   Texture2D _benchTex{};

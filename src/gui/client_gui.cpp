@@ -19,7 +19,7 @@ int run_client(int argc, char **argv) {
     }
     port = *parsed;
   }
-  std::string username = (argc >= 4) ? argv[3] : "Antoine";
+  std::string username = (argc >= 4) ? argv[3] : "Melvil";
 
   GameApp app;
   if (!app.Init(ip, port, username)) {

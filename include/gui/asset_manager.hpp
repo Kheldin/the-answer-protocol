@@ -81,6 +81,9 @@ public:
   Texture2D getFightTexture() const { return fightTexture; }
   Texture2D getLeftFightTexture() const { return left_fightTexture; }
   Texture2D getRightFightTexture() const { return right_fightTexture; }
+  Texture2D getBenchTexture() const { return benchTexture; }
+  Texture2D getSquatsTexture() const { return squatsTexture; }
+  Texture2D getSprintTexture() const { return sprintTexture; }
 
   Texture2D getWheyTexture() const { return wheyTexture; }
   Texture2D getCreatineTexture() const { return creatineTexture; }
@@ -117,6 +120,9 @@ private:
   Texture2D fightTexture{};
   Texture2D left_fightTexture{};
   Texture2D right_fightTexture{};
+  Texture2D benchTexture{};
+  Texture2D squatsTexture{};
+  Texture2D sprintTexture{};
 
   Texture2D wheyTexture{};
   Texture2D testoTexture{};

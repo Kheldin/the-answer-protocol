@@ -4,16 +4,24 @@
 
 void MiniGames::Init(AssetManager &manager) {
   _shopTex = manager.getShopTexture();
+  _benchTex = manager.getBenchTexture();
+  _squatsTex = manager.getSquatsTexture();
+  _sprintTex = manager.getSprintTexture();
 
-  SetTextureFilter(_benchTex, TEXTURE_FILTER_POINT);
-  SetTextureFilter(_squatsTex, TEXTURE_FILTER_POINT);
-  SetTextureFilter(_sprintTex, TEXTURE_FILTER_POINT);
+  if (_benchTex.id != 0)
+    SetTextureFilter(_benchTex, TEXTURE_FILTER_POINT);
+  if (_squatsTex.id != 0)
+    SetTextureFilter(_squatsTex, TEXTURE_FILTER_POINT);
+  if (_sprintTex.id != 0)
+    SetTextureFilter(_sprintTex, TEXTURE_FILTER_POINT);
 
   _fightBgTex = manager.getFightTexture();
   _leftFightTex = manager.getLeftFightTexture();
   _rightFightTex = manager.getRightFightTexture();
-  SetTextureFilter(_leftFightTex, TEXTURE_FILTER_POINT);
-  SetTextureFilter(_rightFightTex, TEXTURE_FILTER_POINT);
+  if (_leftFightTex.id != 0)
+    SetTextureFilter(_leftFightTex, TEXTURE_FILTER_POINT);
+  if (_rightFightTex.id != 0)
+    SetTextureFilter(_rightFightTex, TEXTURE_FILTER_POINT);
 }
 
 // The animation only: the server checks and spends the energy (TRAIN)
@@ -113,21 +121,23 @@ void MiniGames::Update(float dt, Player &player,
       if (_shopClickTimer > 0.0f)
         _shopClickTimer -= dt;
     }
+    if (_shopFeedbackTimer > 0.0f)
+      _shopFeedbackTimer -= dt;
 
     // The vendor's stock is on the server (BUY): INVENTORY shows the result
     Vector2 mousePos = GetMousePosition();
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
       if (CheckCollisionPointRec(mousePos, _item1)) {
-        sendCmd("buy Whey Protein");
+        sendCmd("buy whey");
         _shopClickTimers[0] = 0.5f;
       } else if (CheckCollisionPointRec(mousePos, _item2)) {
-        sendCmd("buy Creatine");
+        sendCmd("buy testo");
         _shopClickTimers[1] = 0.5f;
       } else if (CheckCollisionPointRec(mousePos, _item3)) {
-        sendCmd("buy Testo");
+        sendCmd("buy creatine");
         _shopClickTimers[2] = 0.5f;
       } else if (CheckCollisionPointRec(mousePos, _item4)) {
-        sendCmd("buy Supplements");
+        sendCmd("buy supplements");
         _shopClickTimers[3] = 0.5f;
       }
     }
@@ -168,6 +178,8 @@ void MiniGames::Update(float dt, Player &player,
       _pFrame = 0;
       _nFrame = 3;
       if (IsKeyPressed(KEY_ONE) || IsKeyPressed(KEY_KP_1)) { // ATTACK
+        while (GetKeyPressed() != 0) {
+        }
         _qteKey = GetRandomValue(KEY_A, KEY_Z);
         _fightTimer = 1.5f;
         _fState = FightState::PLAYER_QTE;
@@ -199,7 +211,7 @@ void MiniGames::Update(float dt, Player &player,
         _qteKey = 0;
       } else {
         int key = GetKeyPressed();
-        if (key != 0) {
+        if (key >= KEY_A && key <= KEY_Z) {
           _lastDamage = 0;
           if (key == _qteKey) {
             Send(Action::ATTACK, sendCmd);
@@ -222,6 +234,10 @@ void MiniGames::Update(float dt, Player &player,
         _nFrame = 3;
       }
 
+      if (!replied && _fightTimer <= -3.0f) {
+        OnCombatRefused();
+        break;
+      }
       if (_fightTimer <= 0.0f && replied) {
         if (_qteKey != 1) { // missed: nothing was sent, the round is over
           _fightTimer = 1.0f;
@@ -240,6 +256,10 @@ void MiniGames::Update(float dt, Player &player,
       _fightTimer -= dt;
       _pFrame = 0;
       _nFrame = 3;
+      if (!replied && _fightTimer <= -3.0f) {
+        OnCombatRefused();
+        break;
+      }
       if (_fightTimer <= 0.0f && replied) {
         _fightTimer = 1.0f;
         _fState = FightState::NPC_ATTACK;
@@ -249,6 +269,10 @@ void MiniGames::Update(float dt, Player &player,
       _fightTimer -= dt;
       _pFrame = 3;
       _nFrame = 2;
+      if (!replied && _fightTimer <= -3.0f) {
+        OnCombatRefused();
+        break;
+      }
       if (_fightTimer <= 0.0f && replied) {
         // The enemy's counter-attack, as the server played it
         _lastTaken = _reply.taken;
@@ -301,14 +325,25 @@ void MiniGames::Draw(int screenWidth, int screenHeight,
         (screenHeight / 2.0f) - ((_shopTex.height * _shopScale) / 2.0f)};
     DrawTextureEx(_shopTex, shopPos, 0.0f, _shopScale, WHITE);
 
-    DrawRectangleLinesEx(_item1, 2.0f,
-                         _shopClickTimers[0] > 0.0f ? RED : WHITE);
-    DrawRectangleLinesEx(_item2, 2.0f,
-                         _shopClickTimers[1] > 0.0f ? RED : WHITE);
-    DrawRectangleLinesEx(_item3, 2.0f,
-                         _shopClickTimers[2] > 0.0f ? RED : WHITE);
-    DrawRectangleLinesEx(_item4, 2.0f,
-                         _shopClickTimers[3] > 0.0f ? RED : WHITE);
+    Vector2 mouse = GetMousePosition();
+    const Rectangle *boxes[4] = {&_item1, &_item2, &_item3, &_item4};
+    for (int i = 0; i < 4; ++i) {
+      bool hover = CheckCollisionPointRec(mouse, *boxes[i]);
+      Color border = (_shopClickTimers[i] > 0.0f) ? GREEN
+                     : hover                      ? YELLOW
+                                                  : Fade(WHITE, 0.5f);
+      DrawRectangleLinesEx(*boxes[i], hover ? 3.0f : 1.5f, border);
+    }
+
+    if (_shopFeedbackTimer > 0.0f && !_shopFeedback.empty()) {
+      int tw = UiFont::Measure(_shopFeedback.c_str(), 22);
+      DrawRectangle(screenWidth / 2 - tw / 2 - 16, 130, tw + 32, 40,
+                    Fade(_shopFeedbackOk ? DARKGREEN : MAROON, 0.9f));
+      UiFont::Draw(_shopFeedback.c_str(), screenWidth / 2 - tw / 2, 139, 22,
+                   WHITE);
+    }
+    UiFont::Draw("Click an item to buy  |  [ESC] Close",
+                 screenWidth / 2 - 175, screenHeight - 60, 18, WHITE);
     return;
   }
 
@@ -325,16 +360,18 @@ void MiniGames::Draw(int screenWidth, int screenHeight,
       label = "CARDIO SPRINT";
     }
 
-    float exFrameW = activeTex.width / 2.0f;
-    auto exFrameH = (float)activeTex.height;
-    float exScale = 1.5f;
+    if (activeTex.id != 0) {
+      float exFrameW = activeTex.width / 2.0f;
+      auto exFrameH = (float)activeTex.height;
+      float exScale = 1.5f;
 
-    Rectangle exSrc = {_exerciseFrame * exFrameW, 0.0f, exFrameW, exFrameH};
-    Rectangle exDest = {(screenWidth / 2.0f) - ((exFrameW * exScale) / 2.0f),
-                        (screenHeight / 2.0f) - ((exFrameH * exScale) / 2.0f),
-                        exFrameW * exScale, exFrameH * exScale};
+      Rectangle exSrc = {_exerciseFrame * exFrameW, 0.0f, exFrameW, exFrameH};
+      Rectangle exDest = {(screenWidth / 2.0f) - ((exFrameW * exScale) / 2.0f),
+                          (screenHeight / 2.0f) - ((exFrameH * exScale) / 2.0f),
+                          exFrameW * exScale, exFrameH * exScale};
 
-    DrawTexturePro(activeTex, exSrc, exDest, {0.0f, 0.0f}, 0.0f, WHITE);
+      DrawTexturePro(activeTex, exSrc, exDest, {0.0f, 0.0f}, 0.0f, WHITE);
+    }
     UiFont::Draw(label, screenWidth / 2 - MeasureText(label, 30) / 2, 80, 30,
                  YELLOW);
 
