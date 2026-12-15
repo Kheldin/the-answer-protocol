@@ -76,6 +76,7 @@ private:
   int _screenHeight{VIRTUAL_HEIGHT};
   int _windowWidth{0};
   int _windowHeight{0};
+  float _canvasScale{1.0f};
   RenderTexture2D _canvas{};
   Rectangle _canvasDest{}; // where the canvas is drawn on the real screen
   bool _shouldQuit{false};

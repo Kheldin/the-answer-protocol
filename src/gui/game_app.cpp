@@ -149,24 +149,26 @@ void GameApp::setupCanvas(int windowWidth, int windowHeight) {
 }
 
 void GameApp::updateViewport(int windowWidth, int windowHeight) {
-  if (windowWidth <= 0 || windowHeight <= 0 ||
-      (windowWidth == _windowWidth && windowHeight == _windowHeight)) {
+  if (windowWidth <= 0 || windowHeight <= 0) {
     return;
   }
-  _windowWidth = windowWidth;
-  _windowHeight = windowHeight;
-  const float scale =
-      std::min(static_cast<float>(windowWidth) / VIRTUAL_WIDTH,
-               static_cast<float>(windowHeight) / VIRTUAL_HEIGHT);
-  const float width = VIRTUAL_WIDTH * scale;
-  const float height = VIRTUAL_HEIGHT * scale;
-  _canvasDest = {.x = (static_cast<float>(windowWidth) - width) / 2.0f,
-                 .y = (static_cast<float>(windowHeight) - height) / 2.0f,
-                 .width = width,
-                 .height = height};
+  if (windowWidth != _windowWidth || windowHeight != _windowHeight) {
+    _windowWidth = windowWidth;
+    _windowHeight = windowHeight;
+    _canvasScale = std::min(static_cast<float>(windowWidth) / VIRTUAL_WIDTH,
+                            static_cast<float>(windowHeight) / VIRTUAL_HEIGHT);
+    const float width = VIRTUAL_WIDTH * _canvasScale;
+    const float height = VIRTUAL_HEIGHT * _canvasScale;
+    _canvasDest = {.x = (static_cast<float>(windowWidth) - width) / 2.0f,
+                   .y = (static_cast<float>(windowHeight) - height) / 2.0f,
+                   .width = width,
+                   .height = height};
+  }
+  // Raylib's FramebufferSizeCallback / WindowContentScaleCallback resets
+  // Mouse.scale after ToggleFullscreen(), so re-apply every frame.
   SetMouseOffset(-static_cast<int>(_canvasDest.x),
                  -static_cast<int>(_canvasDest.y));
-  SetMouseScale(1.0f / scale, 1.0f / scale);
+  SetMouseScale(1.0f / _canvasScale, 1.0f / _canvasScale);
 }
 
 void GameApp::Draw() {
