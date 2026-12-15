@@ -145,7 +145,16 @@ void GameApp::Shutdown() {
 void GameApp::setupCanvas(int windowWidth, int windowHeight) {
   _canvas = LoadRenderTexture(VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
   SetTextureFilter(_canvas.texture, TEXTURE_FILTER_BILINEAR);
+  updateViewport(windowWidth, windowHeight);
+}
 
+void GameApp::updateViewport(int windowWidth, int windowHeight) {
+  if (windowWidth <= 0 || windowHeight <= 0 ||
+      (windowWidth == _windowWidth && windowHeight == _windowHeight)) {
+    return;
+  }
+  _windowWidth = windowWidth;
+  _windowHeight = windowHeight;
   const float scale =
       std::min(static_cast<float>(windowWidth) / VIRTUAL_WIDTH,
                static_cast<float>(windowHeight) / VIRTUAL_HEIGHT);
@@ -372,10 +381,17 @@ void GameApp::handleReply(const PendingCommand &command,
       sendCommand("STATUS");
     }
   } else if (keyword == "BUY" || keyword == "USE") {
+    if (keyword == "BUY") {
+      std::string bought =
+          payload.starts_with("bought=") ? payload.substr(7) : argument;
+      const ItemMeta *meta = _manager.getItemMeta(bought);
+      _miniGames.OnShopReply(true,
+                             "Bought " + (meta ? meta->name : bought) + "!");
+      sendCommand("LOOK");
+      sendCommand("QUESTS");
+    }
     sendCommand("INVENTORY");
     sendCommand("STATUS");
-    if (keyword == "BUY")
-      sendCommand("QUESTS");
   } else if (keyword == "TRAIN" || keyword == "REST") {
     sendCommand("STATUS");
     sendCommand("QUESTS");
@@ -390,10 +406,15 @@ void GameApp::handleReply(const PendingCommand &command,
 void GameApp::handleError(const std::string &keyword, const std::string &line) {
   // QUEST is sent at each talk with a quest giver: having no quest left is
   // not worth a message
-  if (keyword == "BUY" && line.starts_with("ERR 404"))
+  if (keyword == "BUY" && line.starts_with("ERR 404")) {
     _chatBox.AddSystemMessage("The vendor has none left (" + line + ")");
-  else if (!(keyword == "QUEST" && line.starts_with("ERR 406")))
+    _miniGames.OnShopReply(false, "Out of stock!");
+  } else if (keyword == "BUY") {
     _chatBox.AddSystemMessage("Erreur serveur : " + line);
+    _miniGames.OnShopReply(false, line);
+  } else if (!(keyword == "QUEST" && line.starts_with("ERR 406"))) {
+    _chatBox.AddSystemMessage("Erreur serveur : " + line);
+  }
 
   if (keyword == "ATTACK" || keyword == "DEFEND" || keyword == "FLEE") {
     _miniGames.OnCombatRefused();
@@ -718,6 +739,7 @@ void GameApp::removeRemotePlayer(const std::string &username) {
 }
 
 void GameApp::Update(float dt) {
+  updateViewport(GetScreenWidth(), GetScreenHeight());
   pollServerMessages();
 
   if (_lowEnergyTimer > 0.0f)

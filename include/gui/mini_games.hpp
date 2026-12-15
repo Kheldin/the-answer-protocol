@@ -87,14 +87,15 @@ private:
   enum class Action { NONE, ATTACK, DEFEND, FLEE };
   void Send(Action action, const CommandCallback &sendCmd);
 
-  // Shop (couvre toute la carte produit + le bouton d'achat)
+  // Shop (aligned to the four BUY buttons and top-right [X] of shop.png)
   Texture2D _shopTex{};
   float _shopScale{0.7f};
   bool _isShopOpen{false};
-  Rectangle _item1{450.0f, 220.0f, 490.0f, 335.0f};
-  Rectangle _item2{450.0f, 565.0f, 490.0f, 325.0f};
-  Rectangle _item3{980.0f, 220.0f, 490.0f, 335.0f};
-  Rectangle _item4{980.0f, 565.0f, 490.0f, 325.0f};
+  Rectangle _item1{615.0f, 491.0f, 310.0f, 55.0f};
+  Rectangle _item2{615.0f, 818.0f, 310.0f, 55.0f};
+  Rectangle _item3{1165.0f, 491.0f, 310.0f, 55.0f};
+  Rectangle _item4{1182.0f, 818.0f, 290.0f, 55.0f};
+  Rectangle _shopClose{1480.0f, 152.0f, 64.0f, 52.0f};
   float _shopClickTimers[4]{0.0f, 0.0f, 0.0f, 0.0f};
   std::string _shopFeedback;
   bool _shopFeedbackOk{true};

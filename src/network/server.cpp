@@ -116,9 +116,7 @@ void Server::remove_client(int fd) {
   const bool was_playing{!player.username.empty()};
   const std::string username{player.username};
   const std::string room{player.room};
-  std::vector<std::string> &items{room_items[room]};
-  items.insert(items.end(), player.inventory.begin(), player.inventory.end());
-  player.inventory.clear();
+  drop_on_disconnect(room, player.inventory);
   if (!player.group.empty()) {
     remove_from_group(clients.at(fd)); // sends EVT GROUP LEAVE
   }

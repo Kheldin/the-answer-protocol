@@ -127,6 +127,10 @@ void MiniGames::Update(float dt, Player &player,
     // The vendor's stock is on the server (BUY): INVENTORY shows the result
     Vector2 mousePos = GetMousePosition();
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+      if (CheckCollisionPointRec(mousePos, _shopClose)) {
+        _isShopOpen = false;
+        return;
+      }
       if (CheckCollisionPointRec(mousePos, _item1)) {
         sendCmd("buy whey");
         _shopClickTimers[0] = 0.5f;
@@ -335,15 +339,19 @@ void MiniGames::Draw(int screenWidth, int screenHeight,
       DrawRectangleLinesEx(*boxes[i], hover ? 3.0f : 1.5f, border);
     }
 
+    if (CheckCollisionPointRec(mouse, _shopClose)) {
+      DrawRectangleLinesEx(_shopClose, 2.5f, YELLOW);
+    }
+
     if (_shopFeedbackTimer > 0.0f && !_shopFeedback.empty()) {
       int tw = UiFont::Measure(_shopFeedback.c_str(), 22);
-      DrawRectangle(screenWidth / 2 - tw / 2 - 16, 130, tw + 32, 40,
+      DrawRectangle(screenWidth / 2 - tw / 2 - 16, 78, tw + 32, 40,
                     Fade(_shopFeedbackOk ? DARKGREEN : MAROON, 0.9f));
-      UiFont::Draw(_shopFeedback.c_str(), screenWidth / 2 - tw / 2, 139, 22,
+      UiFont::Draw(_shopFeedback.c_str(), screenWidth / 2 - tw / 2, 87, 22,
                    WHITE);
     }
-    UiFont::Draw("Click an item to buy  |  [ESC] Close",
-                 screenWidth / 2 - 175, screenHeight - 60, 18, WHITE);
+    UiFont::Draw("Click an item to buy  |  [ESC] Close", screenWidth / 2 - 175,
+                 screenHeight - 60, 18, WHITE);
     return;
   }
 

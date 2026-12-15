@@ -68,11 +68,14 @@ private:
   static bool isKnownRoom(const std::string &roomName);
 
   void setupCanvas(int windowWidth, int windowHeight);
+  void updateViewport(int windowWidth, int windowHeight);
   void drawScene();
 
   // Every position in the game is in canvas pixels, whatever the screen
   int _screenWidth{VIRTUAL_WIDTH};
   int _screenHeight{VIRTUAL_HEIGHT};
+  int _windowWidth{0};
+  int _windowHeight{0};
   RenderTexture2D _canvas{};
   Rectangle _canvasDest{}; // where the canvas is drawn on the real screen
   bool _shouldQuit{false};

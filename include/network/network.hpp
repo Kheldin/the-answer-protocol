@@ -211,5 +211,7 @@ private:
   void train(Client &client, Command &command);
   void rest(Client &client, Command &command);
   void return_home(const std::string &item);
+  void drop_on_disconnect(const std::string &room,
+                          std::vector<std::string> &inventory);
   void load_room_items();
 };

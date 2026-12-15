@@ -25,7 +25,7 @@ void WorldController::Init(AssetManager &manager, int screenWidth,
   _partnerButton = makeBtn(
       1650.0f, 570.0f, "Hi man, I'm Marco what's up!\n Have a great session.");
   _shopButton = makeBtn(1200.0f, 120.0f, "");
-  _fightButton = makeBtn(600.0f, 700.0f, "");        // Iron Challenger (muscu)
+  _fightButton = makeBtn(600.0f, 700.0f, ""); // Iron Challenger (muscu)
   _showerButton = makeBtn(50.0f, 440.0f, "Shower taken ! (+30 Energy)");
 
   _pressButton = makeBtn(680.0f, 110.0f, "");
@@ -296,6 +296,9 @@ void WorldController::SyncRoom(Rooms room) {
   case Rooms::Cardio:
     arrival = {.x = 1700.0f, .y = 240.0f};
     break;
+  case Rooms::Pool:
+    arrival = {.x = 1650.0f, .y = 180.0f};
+    break;
   case Rooms::Parking:
     arrival = {.x = 920.0f, .y = 300.0f};
     break;
@@ -344,7 +347,7 @@ void WorldController::HandleRoomTransitions() {
     if (_destRec.y < 160 && _destRec.x > 150 && _destRec.x < 270) {
       _currentRoom = Rooms::Pool;
       _destRec.x = 1650;
-      _destRec.y = 200;
+      _destRec.y = 180;
     }
     if (_destRec.y < 160 && _destRec.x > 1650 && _destRec.x < 1850) {
       _currentRoom = Rooms::Reception;
@@ -375,7 +378,7 @@ void WorldController::HandleRoomTransitions() {
     if (_destRec.y < 160 && _destRec.x > 1650 && _destRec.x < 1850) {
       _currentRoom = Rooms::Pool;
       _destRec.x = 250;
-      _destRec.y = 200;
+      _destRec.y = 180;
     }
     _scale = 0.8f;
     break;

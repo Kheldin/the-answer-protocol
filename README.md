@@ -300,9 +300,7 @@ damage, and XP reward (equal to their max HP):
 
 | Enemy (`id`) | Room | Max HP | Damage | XP Reward |
 |---|---|---|---|---|
-| Cardio Queen (`cardio_queen`) | `cardio` | 60 | 10 | 60 XP |
 | Iron Challenger (`sparring_partner`) | `muscu` | 100 | 15 | 100 XP |
-| Pool Shark (`pool_shark`) | `pool` | 140 | 20 | 140 XP |
 
 Attacking a non-enemy NPC returns `ERR 405 NPC_NOT_HOSTILE`. Each player fights
 an independent instance of the enemy (`Client::fight`) so another player cannot
@@ -372,9 +370,9 @@ Implemented per RFC 6.1.2 and Subject V.1. All seven quests are defined in
 
 ## World Design
 
-The gym world (`data/world.json`) contains **9 interconnected rooms** forming a
-7-room full circuit plus **2 optional branches** (`massage` and `parking`),
-**6 NPCs** across **3 distinct roles**, **4 unique items** (stocked at the
+The gym world (`data/world.json`) contains **9 interconnected rooms** forming an
+8-room full circuit plus **1 optional branch** (`parking`),
+**4 NPCs** across **3 distinct roles**, **4 unique items** (stocked at the
 reception supplement shop, obtainable via both `BUY` and RFC `TAKE`), and
 **7 quests**. Players spawn and respawn in `reception`.
 
@@ -382,21 +380,17 @@ reception supplement shop, obtainable via both `BUY` and RFC `TAKE`), and
 
 ```text
 [massage] <--west/east--> [sauna] <--east/west--> [climbing] <--east/west--> [pool]
-                             ^                                                  ^
-                         south/north                                        west/east
-                             v                                                  v
-                          [cardio] <--west/east--> [muscu] <--west/east--> [locker_room]
-                                                      ^                         ^
-                                                  west/east                 east/west
-                                                      v                         v
-                                                 [reception] -------------------+
-                                                      ^
-                                                 south/north
-                                                      v
-                                                  [parking]
+    ^                                                                           ^
+west/east                                                                   west/east
+    v                                                                           v
+[cardio]  <--west/east--> [muscu] <--west/east--> [reception] <--west/east--> [locker_room]
+                                                       ^
+                                                  south/north
+                                                       v
+                                                   [parking]
 ```
 
-*(Full loop: `reception` → `locker_room` → `pool` → `climbing` → `sauna` → `cardio` → `muscu` → `reception`; optional branches: `massage` off `sauna`, `parking` off `reception`.)*
+*(Full loop: `reception` → `locker_room` → `pool` → `climbing` → `sauna` → `massage` → `cardio` → `muscu` → `reception`; optional branch: `parking` off `reception`.)*
 
 ### Rooms, NPCs, and Item Distribution
 
@@ -404,11 +398,11 @@ reception supplement shop, obtainable via both `BUY` and RFC `TAKE`), and
 |---|---|---|---|---|
 | `reception` | `west: locker_room`, `east: muscu`, `south: parking` | `receptionist` (`quest_giver`), `coach_shop` (`merchant`) | `whey`, `creatine`, `testo`, `supplements` *(in `coach_shop` stock; obtainable via `BUY` or `TAKE`)* | — |
 | `locker_room` | `east: reception`, `west: pool` | — | — | `rest: 30` |
-| `pool` | `east: locker_room`, `west: climbing` | `pool_shark` (`enemy`, 140 HP) | — | — |
+| `pool` | `east: locker_room`, `west: climbing` | — | — | — |
 | `climbing` | `east: pool`, `west: sauna` | — | — | — |
-| `sauna` | `east: climbing`, `south: cardio`, `west: massage` | — | — | — |
-| `massage` | `east: sauna` *(optional branch)* | — | — | — |
-| `cardio` | `north: sauna`, `west: muscu` | `cardio_queen` (`enemy`, 60 HP) | — | `treadmill` (25 HP → 50 XP) |
+| `sauna` | `east: climbing`, `west: massage` | — | — | — |
+| `massage` | `east: sauna`, `west: cardio` | — | — | — |
+| `cardio` | `east: massage`, `west: muscu` | — | — | `treadmill` (25 HP → 50 XP) |
 | `muscu` | `west: reception`, `east: cardio` | `sparring_partner` (`enemy`, 100 HP) | — | `bench`, `press` (25 HP → 50 XP) |
 | `parking` | `north: reception` *(optional branch)* | `partner` (`quest_giver`) | — | — |
 
@@ -579,7 +573,7 @@ ATTACK sparring_partner   # -> riposte x1.5: damage=52, target_hp=13
 FLEE                      # -> OK {"attacker_hp":56,"target_hp":13,"damage":0,"damage_taken":7,"status":"fled"}
 DEFEND                    # -> ERR 407 NOT_IN_COMBAT
 # Another player in muscu observes: EVT ROOM COMBAT <user> sparring_partner ...
-# To test defeat & respawn: keep using DEFEND against pool_shark in pool until attacker_hp hits 0
+# To test defeat & respawn: keep using DEFEND against sparring_partner in muscu until attacker_hp hits 0
 # -> status:"defeat", respawn:"reception", respawn_hp:50
 ```
 

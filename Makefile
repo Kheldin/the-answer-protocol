@@ -3,7 +3,6 @@ CLI_NAME    = cli.out
 GUI_NAME		= gui.out
 
 CXX         = clang++ 
-# -fexperimental-library
 # nlohmann-json: system install is found automatically; otherwise point
 # NLOHMANN_DIR at its prefix (default: Homebrew in $HOME), e.g.
 #   make NLOHMANN_DIR=/opt/nlohmann-json

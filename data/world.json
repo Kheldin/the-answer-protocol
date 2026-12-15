@@ -41,7 +41,7 @@
     "testo": {
       "name": "Testo",
       "description": "Increases attack damage by 25.",
-      "type": "CONSUMABLE",
+      "type": "BOOSTER",
       "value": 25,
       "obtainable": true,
       "texture": "src/gui/assets/items/testo.png"

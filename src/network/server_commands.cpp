@@ -385,6 +385,31 @@ void Server::return_home(const std::string &item) {
   }
 }
 
+// On disconnect, drop carried items in the current room — or back into the
+// vendor's stock if the player disconnected in that vendor's room, so both
+// RFC TAKE and GUI BUY stay available.
+void Server::drop_on_disconnect(const std::string &room,
+                                std::vector<std::string> &inventory) {
+  const json npcs = world_data()
+                        .value("rooms", json::object())
+                        .value(room, json::object())
+                        .value("npcs", json::array());
+  for (std::string &item : inventory) {
+    const auto home{item_home.find(item)};
+    const bool vendor_here{
+        home != item_home.end() && !home->second.vendor.empty() &&
+        std::ranges::any_of(npcs, [&](const json &npc) {
+          return npc.get<std::string>() == home->second.vendor;
+        })};
+    if (vendor_here) {
+      npc_stock[home->second.vendor].push_back(std::move(item));
+    } else {
+      room_items[room].push_back(std::move(item));
+    }
+  }
+  inventory.clear();
+}
+
 // USE <item> (extension): use an item of the inventory, by id or display
 // name. A CONSUMABLE restores `value` HP; a BOOSTER raises the player's
 // damage bonus to `value` (boosters do not add up). The item is used up and
@@ -444,16 +469,30 @@ void Server::buy(Client &client, Command &command) {
       continue;
     }
     auto item{find_item(stock->second, command.payload)};
-    if (item == stock->second.end()) {
-      continue;
+    if (item != stock->second.end()) {
+      const std::string id{std::move(*item)};
+      stock->second.erase(item);
+      client.player.inventory.push_back(id);
+      log_world("item_bought", client, {{"item", id}, {"npc", npc_id}});
+      send_msg(client, std::format("OK bought={}\n", id));
+      advance_quests(client, "BUY", npc_id);
+      return;
     }
-    const std::string id{std::move(*item)};
-    stock->second.erase(item);
-    client.player.inventory.push_back(id);
-    log_world("item_bought", client, {{"item", id}, {"npc", npc_id}});
-    send_msg(client, std::format("OK bought={}\n", id));
-    advance_quests(client, "BUY", npc_id);
-    return;
+    // Also recover a vendor-homed item that was dropped in this vendor's room
+    std::vector<std::string> &here{room_items[client.player.room]};
+    auto dropped{find_item(here, command.payload)};
+    if (dropped != here.end()) {
+      const auto home{item_home.find(*dropped)};
+      if (home != item_home.end() && home->second.vendor == npc_id) {
+        const std::string id{std::move(*dropped)};
+        here.erase(dropped);
+        client.player.inventory.push_back(id);
+        log_world("item_bought", client, {{"item", id}, {"npc", npc_id}});
+        send_msg(client, std::format("OK bought={}\n", id));
+        advance_quests(client, "BUY", npc_id);
+        return;
+      }
+    }
   }
   send_msg(client, not_found);
 }
