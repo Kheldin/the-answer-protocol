@@ -3,21 +3,20 @@ CLI_NAME    = cli.out
 GUI_NAME		= gui.out
 
 CXX         = clang++ 
-# nlohmann-json: system install is found automatically; otherwise point
-# NLOHMANN_DIR at its prefix (default: Homebrew in $HOME), e.g.
-#   make NLOHMANN_DIR=/opt/nlohmann-json
-NLOHMANN_DIR ?= $(HOME)/.brew/opt/nlohmann-json
-NLOHMANN_INC := $(if $(wildcard $(NLOHMANN_DIR)/include),-I$(NLOHMANN_DIR)/include)
-CXXFLAGS    = -stdlib=libc++ -Wall -Wextra -Werror -g3 -std=c++23 -MMD -MP -Iinclude $(NLOHMANN_INC) -pthread
-# raylib: same idea, default Homebrew in $(HOME). Its static library is used
-# when present: Homebrew's libraylib.so needs a newer glibc than the school
-# machines have, while the .a links against the system's one. Otherwise the
-# system -lraylib is used.
-RAYLIB_DIR  ?= $(HOME)/.brew/opt/raylib
-RAYLIB_INC  := $(if $(wildcard $(RAYLIB_DIR)/include),-I$(RAYLIB_DIR)/include)
-RAYLIB_LIB  := $(or $(wildcard $(RAYLIB_DIR)/lib/libraylib.a),-lraylib)
-CXXFLAGS    += $(RAYLIB_INC)
-GUIFLAGS		= $(RAYLIB_LIB) -lGL -lm -lpthread -ldl -lrt -lX11
+
+NLOHMANN_DIR     ?= $(HOME)/.brew/opt/nlohmann-json
+NLOHMANN_MIN_VER  = 3.11.0
+RAYLIB_DIR       ?= $(HOME)/.brew/opt/raylib
+RAYLIB_MIN_VER    = 5.0
+PKG_CONFIG_EXTRA := $(NLOHMANN_DIR)/share/pkgconfig:$(RAYLIB_DIR)/lib/pkgconfig:$(PKG_CONFIG_PATH)
+
+NLOHMANN_INC := $(or $(if $(wildcard $(NLOHMANN_DIR)/include),-I$(NLOHMANN_DIR)/include),$(shell PKG_CONFIG_PATH="$(PKG_CONFIG_EXTRA)" pkg-config --cflags nlohmann_json 2>/dev/null))
+CXXFLAGS     = -stdlib=libc++ -Wall -Wextra -Werror -g3 -std=c++23 -MMD -MP -Iinclude $(NLOHMANN_INC) -pthread
+
+RAYLIB_INC   := $(or $(if $(wildcard $(RAYLIB_DIR)/include),-I$(RAYLIB_DIR)/include),$(shell PKG_CONFIG_PATH="$(PKG_CONFIG_EXTRA)" pkg-config --cflags raylib 2>/dev/null))
+RAYLIB_LIB   := $(or $(wildcard $(RAYLIB_DIR)/lib/libraylib.a),$(shell PKG_CONFIG_PATH="$(PKG_CONFIG_EXTRA)" pkg-config --libs raylib 2>/dev/null),-lraylib)
+CXXFLAGS     += $(RAYLIB_INC)
+GUIFLAGS     = $(RAYLIB_LIB) -lGL -lm -lpthread -ldl -lrt -lX11
 
 OBJ_DIR     = obj
 
@@ -34,7 +33,6 @@ CLI_OBJS    = $(CLI_SRCS:%.cpp=$(OBJ_DIR)/%.o)
 GUI_OBJS    = $(GUI_SRCS:%.cpp=$(OBJ_DIR)/%.o)
 DEPS        = $(SERVER_OBJS:.o=.d) $(CLI_OBJS:.o=.d) $(GUI_OBJS:.o=.d)
 
-# clang-format and clang-tidy: from the PATH, otherwise Homebrew's llvm
 LLVM_BIN     ?= $(HOME)/.brew/opt/llvm/bin
 CLANG_FORMAT ?= $(or $(shell command -v clang-format 2>/dev/null),$(LLVM_BIN)/clang-format)
 CLANG_TIDY   ?= $(or $(shell command -v clang-tidy 2>/dev/null),$(LLVM_BIN)/clang-tidy)
@@ -62,8 +60,18 @@ $(OBJ_DIR)/%.o: %.cpp Makefile
 # Dependencies through Homebrew: nlohmann-json (server), raylib (GUI) and
 # llvm (clang-format and clang-tidy, for lint and format)
 install:
-	@command -v brew >/dev/null 2>&1 || { echo "Homebrew not found: install nlohmann-json, raylib and llvm, then run make NLOHMANN_DIR=<prefix> RAYLIB_DIR=<prefix> LLVM_BIN=<prefix>/bin"; exit 1; }
+	@command -v brew >/dev/null 2>&1 || { echo "Homebrew not found: install nlohmann-json (>= $(NLOHMANN_MIN_VER)), raylib (>= $(RAYLIB_MIN_VER)) and llvm, then run make NLOHMANN_DIR=<prefix> RAYLIB_DIR=<prefix> LLVM_BIN=<prefix>/bin"; exit 1; }
 	brew install nlohmann-json raylib llvm
+	@$(MAKE) --no-print-directory check-deps
+
+# Verify minimum library versions via pkg-config (works with Homebrew or system installs)
+check-deps:
+	@command -v pkg-config >/dev/null 2>&1 || { echo "pkg-config not found: skipping version check"; exit 0; }
+	@PKG_CONFIG_PATH="$(PKG_CONFIG_EXTRA)" pkg-config --atleast-version=$(NLOHMANN_MIN_VER) nlohmann_json \
+		|| { echo "Error: nlohmann_json >= $(NLOHMANN_MIN_VER) required (run make install)"; exit 1; }
+	@PKG_CONFIG_PATH="$(PKG_CONFIG_EXTRA)" pkg-config --atleast-version=$(RAYLIB_MIN_VER) raylib \
+		|| { echo "Error: raylib >= $(RAYLIB_MIN_VER) required (run make install)"; exit 1; }
+	@echo "Dependencies OK: nlohmann_json $$(PKG_CONFIG_PATH="$(PKG_CONFIG_EXTRA)" pkg-config --modversion nlohmann_json), raylib $$(PKG_CONFIG_PATH="$(PKG_CONFIG_EXTRA)" pkg-config --modversion raylib)"
 
 run-server: $(SERVER_NAME)
 	./$(SERVER_NAME)
@@ -102,4 +110,4 @@ format:
 
 -include $(DEPS)
 
-.PHONY: all install clean fclean re run-server run-server-valgrind run-client run-client-gui lint format $(TIDY_TARGETS)
+.PHONY: all install check-deps clean fclean re run-server run-server-valgrind run-client run-client-gui lint format $(TIDY_TARGETS)

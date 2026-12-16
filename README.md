@@ -26,9 +26,10 @@ The repository delivers three programs and static world data (`data/world.json`)
 ### Prerequisites
 
 - `clang++` with `libc++` and C++23 support
-- [nlohmann/json](https://github.com/nlohmann/json) (server JSON serialization/parsing)
-- [raylib](https://www.raylib.com/) (GUI client only)
-- `clang-format` and `clang-tidy` from LLVM (for `make lint` and `make format`)
+- [nlohmann/json](https://github.com/nlohmann/json) `>= 3.11.0` (tested with `3.12.0`, server JSON)
+- [raylib](https://www.raylib.com/) `>= 5.0` (tested with `6.2`, GUI client only)
+- `clang-format` and `clang-tidy` from LLVM (tested with `llvm 23.1.6`, for `make lint` / `make format`)
+- `pkg-config` (optional: used as fallback discovery and by `make check-deps` for version verification)
 
 ### Installing Dependencies
 
@@ -47,7 +48,8 @@ make NLOHMANN_DIR=/path/to/nlohmann-json RAYLIB_DIR=/path/to/raylib LLVM_BIN=/pa
 
 When `libraylib.a` is present in `RAYLIB_DIR/lib`, the GUI links it statically
 (avoiding glibc version mismatches with Homebrew's shared library); otherwise it
-falls back to `-lraylib`.
+falls back to `pkg-config --libs raylib` (or `-lraylib`). Run `make check-deps`
+to verify that the installed library versions meet the minimums.
 
 ## Building and Running
 
@@ -58,7 +60,8 @@ read `data/world.json` and `src/gui/assets/`.
 
 | Target | Action |
 |---|---|
-| `make install` | Installs `nlohmann-json`, `raylib`, and `llvm` via Homebrew |
+| `make install` | Installs `nlohmann-json`, `raylib`, and `llvm` via Homebrew and runs `check-deps` |
+| `make check-deps` | Verifies minimum versions (`nlohmann_json >= 3.11.0`, `raylib >= 5.0`) via `pkg-config` |
 | `make` / `make all` | Builds `server.out`, `cli.out`, and `gui.out` |
 | `make server.out` / `cli.out` / `gui.out` | Builds a single binary |
 | `make run-server` | Builds and runs `./server.out` (listens on TCP port `8080`) |
