@@ -17,6 +17,8 @@ void InteractiveButton::Update(Rectangle playerHitbox, bool inSameRoom) {
 
 void InteractiveButton::Draw(Texture2D texture, float bframeWidth,
                              float bframeHeight, float cropOffset) {
+  // 2-column sprite sheet: frame 3 highlights the prompt when the player is
+  // in range, frame 5 shows the idle state.
   int index = isNear ? 3 : 5;
   int col = index % 2;
   int row = index / 2;

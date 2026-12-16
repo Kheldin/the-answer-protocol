@@ -9,6 +9,9 @@
 #include <variant>
 #include <vector>
 
+// Lightweight recursive-descent JSON value and parser used by the GUI to read
+// data/world.json and server JSON replies without pulling nlohmann::json into
+// every GUI translation unit.
 class JsonValue {
 public:
   using Array = std::vector<JsonValue>;

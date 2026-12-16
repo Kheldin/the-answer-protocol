@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include <vector>
 
+// One rendered gym room: its background texture and wall collision boxes.
 class Room {
 public:
   Room(std::unordered_map<std::string, Texture2D> room_textures,

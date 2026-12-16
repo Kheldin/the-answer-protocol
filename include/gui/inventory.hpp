@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+// 4x3 grid inventory overlay. Synced from server INVENTORY replies.
 class Inventory {
 public:
   Inventory();
@@ -17,6 +18,8 @@ public:
   void RemoveItem(int index, int quantity = 1);
   void Clear() { _items.clear(); }
 
+  // Handles clicks on slots and USE/DROP buttons. Returns "use <name>" or
+  // "drop <name>" when an action is triggered, or an empty string otherwise.
   std::string Update(Vector2 mousePos, int screenWidth, int screenHeight,
                      int &playerHP, int maxHP);
   void Draw(int screenWidth, int screenHeight) const;

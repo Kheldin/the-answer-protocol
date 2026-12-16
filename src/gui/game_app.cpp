@@ -106,7 +106,7 @@ bool GameApp::Init(const std::string &ip, int port,
   sendCommand("QUESTS");
 
   std::string connMsg =
-      "Connecte au serveur " + ip + ":" + std::to_string(port);
+      "Connected to server " + ip + ":" + std::to_string(port);
   pushServerLog(connMsg);
   _chatBox.AddSystemMessage(connMsg);
   return true;
@@ -412,10 +412,10 @@ void GameApp::handleError(const std::string &keyword, const std::string &line) {
     _chatBox.AddSystemMessage("The vendor has none left (" + line + ")");
     _miniGames.OnShopReply(false, "Out of stock!");
   } else if (keyword == "BUY") {
-    _chatBox.AddSystemMessage("Erreur serveur : " + line);
+    _chatBox.AddSystemMessage("Server error: " + line);
     _miniGames.OnShopReply(false, line);
   } else if (!(keyword == "QUEST" && line.starts_with("ERR 406"))) {
-    _chatBox.AddSystemMessage("Erreur serveur : " + line);
+    _chatBox.AddSystemMessage("Server error: " + line);
   }
 
   if (keyword == "ATTACK" || keyword == "DEFEND" || keyword == "FLEE") {
@@ -881,7 +881,7 @@ void GameApp::drawScene() {
   HudRenderer::DrawLowEnergyWarning(_screenWidth, _lowEnergyTimer);
   HudRenderer::DrawPlayerHud(_player);
 
-  // Barre des commandes globales RFC (les actions en jeu envoient MOVE, TALK,
+  // Top bar for global RFC commands (in-world actions send MOVE, TALK,
   // TAKE, DROP, ATTACK, QUEST)
   {
     const char *actions[] = {"LOOK", "STATUS", "QUESTS",
@@ -952,7 +952,7 @@ void GameApp::drawScene() {
     DrawRectangleRoundedLinesEx({panelX, panelY, panelW, panelH}, 0.08f, 8,
                                 2.0f, LIGHTGRAY);
 
-    const char *title = "Quitter la partie ?";
+    const char *title = "Quit the game?";
     int titleW = UiFont::Measure(title, 24);
     UiFont::Draw(title, static_cast<int>(panelX + (panelW - titleW) / 2.0f),
                  static_cast<int>(panelY + 35), 24, WHITE);
@@ -962,12 +962,12 @@ void GameApp::drawScene() {
 
     DrawRectangleRec(yesBtn, MAROON);
     DrawRectangleLinesEx(yesBtn, 1.5f, WHITE);
-    UiFont::Draw("OUI [Enter]", static_cast<int>(yesBtn.x + 22),
+    UiFont::Draw("YES [Enter]", static_cast<int>(yesBtn.x + 22),
                  static_cast<int>(yesBtn.y + 10), 18, WHITE);
 
     DrawRectangleRec(noBtn, DARKGRAY);
     DrawRectangleLinesEx(noBtn, 1.5f, WHITE);
-    UiFont::Draw("NON [Esc]", static_cast<int>(noBtn.x + 30),
+    UiFont::Draw("NO [Esc]", static_cast<int>(noBtn.x + 30),
                  static_cast<int>(noBtn.y + 10), 18, WHITE);
   }
 }

@@ -3,6 +3,8 @@
 #include "raylib.h"
 #include <string>
 
+// Shared HUD font wrapper: loads a custom TTF font when present and falls back
+// to Raylib's default bitmap font otherwise.
 class UiFont {
 public:
   static void Init(const std::string &path = "src/gui/assets/fonts/font.ttf",

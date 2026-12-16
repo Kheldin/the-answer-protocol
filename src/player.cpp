@@ -17,6 +17,8 @@ void Player::restoreEnergy(int amount) {
   _energy = std::min(_maxEnergy, _energy + amount);
 }
 
+// Adds XP and processes any resulting level-ups; each level adds +10 max
+// energy and carries remaining XP into the next level.
 void Player::addXp(int amount) {
   if (amount <= 0)
     return;

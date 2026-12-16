@@ -37,7 +37,7 @@ public:
 
 private:
   std::string _roomTitle{"Reception"};
-  std::string _roomDesc{"Hall principal de la salle de sport."};
+  std::string _roomDesc{"Main hall of the gym."};
   std::vector<std::string> _roomExits{"locker_room", "muscu", "parking"};
 
   // A command sent to the server. The server answers commands in order, one

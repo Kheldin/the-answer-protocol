@@ -385,7 +385,7 @@ void Server::return_home(const std::string &item) {
   }
 }
 
-// On disconnect, drop carried items in the current room — or back into the
+// On disconnect, drop carried items in the current room, or back into the
 // vendor's stock if the player disconnected in that vendor's room, so both
 // RFC TAKE and GUI BUY stay available.
 void Server::drop_on_disconnect(const std::string &room,

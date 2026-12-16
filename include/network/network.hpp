@@ -81,10 +81,6 @@ public:
       : fd{p_fd}, ipv4{std::move(p_ipv4)} {
     buffer.reserve(BUFFER_SIZE);
   }
-  // Client(const Client &) = delete;
-  // Client &operator=(const Client &) = delete;
-  // Client(Client &&) noexcept = default;
-  // Client &operator=(Client &&) noexcept = default;
   int fd{};
   std::string ipv4{};
   std::string buffer{};

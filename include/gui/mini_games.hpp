@@ -101,7 +101,7 @@ private:
   bool _shopFeedbackOk{true};
   float _shopFeedbackTimer{0.0f};
 
-  // Exercices
+  // Exercises
   Texture2D _benchTex{};
   Texture2D _squatsTex{};
   Texture2D _sprintTex{};

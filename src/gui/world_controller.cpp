@@ -12,6 +12,8 @@ void WorldController::Init(AssetManager &manager, int screenWidth,
   _bframeWidth = (float)_buttonsTex.width / 1.9f;
   _bframeHeight = (float)_buttonsTex.height / 3.0f;
 
+  // Each interactive prompt uses a tight icon rect and a wider proximity zone
+  // where pressing [E] activates it.
   auto makeBtn = [&](float x, float y, const std::string &dialog) {
     Rectangle pos = {x, y, _bframeWidth * 0.2f, _bframeHeight * 0.2f};
     Rectangle zone = {pos.x - 250.0f, pos.y - 50.0f, pos.width + 350.0f,
@@ -59,6 +61,8 @@ void WorldController::Init(AssetManager &manager, int screenWidth,
               .height = initH};
 }
 
+// Feet-only collision box so the character's upper body can overlap walls
+// slightly for 2.5D perspective depth.
 Rectangle WorldController::GetFeetHitbox(float x, float y) {
   return {x + 5.0f, y + 172.0f, 70.0f, 20.0f};
 }
@@ -91,6 +95,8 @@ void WorldController::Update(int screenWidth, int screenHeight,
   _treadmillButton->Update(playerHitbox, inCardio);
   _partnerButton->Update(playerHitbox, inParking);
 
+  // Edge-triggered NPC interactions: send QUEST + TALK once when opening
+  // the dialog, not on every frame it remains visible.
   static bool wasNpcTalking = false;
   bool npcTalking = _npcButton->getIsTalking();
   if (npcTalking && !wasNpcTalking) {
@@ -247,6 +253,7 @@ void WorldController::Update(int screenWidth, int screenHeight,
     }
   }
 
+  // Doorway transitions and room-change MOVE notification to the server.
   HandleRoomTransitions();
 
   if (_currentRoom != _previousRoom) {
@@ -323,6 +330,8 @@ bool WorldController::ShowNpcDialogue(const std::string &npcId,
   return true;
 }
 
+// Checks doorway trigger zones (in 1920x1080 canvas coordinates), switches the
+// active room, and places the player at the matching arrival spot.
 void WorldController::HandleRoomTransitions() {
   switch (_currentRoom) {
   case Rooms::Reception:

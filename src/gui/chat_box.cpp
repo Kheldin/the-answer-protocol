@@ -1,6 +1,7 @@
 #include "gui/chat_box.hpp"
 #include "gui/ui_font.hpp"
 
+// Append a message to the given tab, keeping at most the last 60 entries.
 void ChatBox::AddMessage(ChatTab tab, const std::string &sender,
                          const std::string &text, Color color) {
   auto &target = (tab == ChatTab::GLOBAL)  ? _globalMsgs
@@ -16,6 +17,8 @@ void ChatBox::AddSystemMessage(const std::string &text) {
   AddMessage(ChatTab::LOGS, "SYS", text, LIGHTGRAY);
 }
 
+// Toggle focus on Enter, submit input when confirmed (leading '/' sends a raw
+// RFC command; plain text sends CHAT <scope> <text>), and capture ASCII input.
 void ChatBox::Update(const SendCallback &onSend) {
   if (IsKeyPressed(KEY_ENTER)) {
     if (!_isFocused) {
@@ -100,7 +103,7 @@ void ChatBox::Draw(int screenWidth, int screenHeight) const {
   DrawRectangleRec(inputRect,
                    _isFocused ? Fade(DARKBLUE, 0.85f) : Fade(DARKGRAY, 0.5f));
   std::string prompt =
-      _isFocused ? ("> " + _input + "_") : "Appuie sur Entree pour ecrire...";
+      _isFocused ? ("> " + _input + "_") : "Press Enter to type...";
   UiFont::Draw(prompt.c_str(), static_cast<int>(inputRect.x + 8.0f),
                static_cast<int>(inputRect.y + 4.0f), 15, WHITE);
 }

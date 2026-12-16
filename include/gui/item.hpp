@@ -2,8 +2,10 @@
 #include "raylib.h"
 #include <string>
 
+// Item category matching data/world.json "type" values.
 enum class ItemType { CONSUMABLE, BOOSTER, KEY_ITEM };
 
+// Stackable inventory item displayed in the GUI.
 class Item {
 public:
   Item(std::string name, ItemType type, Texture2D texture, int value = 0,

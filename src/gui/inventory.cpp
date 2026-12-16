@@ -154,7 +154,7 @@ void Inventory::Draw(int screenWidth, int screenHeight) const {
                          slotSize - 20.0f};
         DrawTexturePro(tex, src, dst, {0.0f, 0.0f}, 0.0f, WHITE);
       } else {
-        // Fallback text if the the texture is unloaded.
+        // Fallback text if the texture is unloaded.
         std::string shortName = item.getName().substr(0, 9);
         UiFont::Draw(shortName.c_str(), static_cast<int>(slotRec.x + 8),
                      static_cast<int>(slotRec.y + 35), 16, WHITE);

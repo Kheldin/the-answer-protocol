@@ -146,7 +146,7 @@ void Server::accept_new_client() {
   // Add it to the list so it will be watched at the next poll.
   errno = 0;
 
-  // struct that represent IPv4 adresses
+  // Struct representing the client's IPv4 address
   struct sockaddr_in client_addr{};
   socklen_t addr_len = sizeof(client_addr);
 
@@ -228,7 +228,7 @@ void Server::send_unknown_command(Client &client) {
   send_msg(client, unknown_command, LogLevel::Warning);
 }
 
-// Abuse detection (subject V.1): a client sending more than
+// Abuse detection: a client sending more than
 // FLOOD_MAX_COMMANDS lines in FLOOD_WINDOW. Only logged: the commands are
 // still answered.
 void Server::check_command_flood(Client &client) {
@@ -391,13 +391,8 @@ bool Server::receive_msg(int fd) {
 
 void Server::run() {
   while (is_running) {
-    // std::vector::data() return a pointer to the first elem of the
-    // container. poll() is a system call. The kernel will fill the
-    // pollfd.revents with what happended. poll() return:
-    //  The number of fds that received an events/errors.
-    //  0 means the system calls timed out before any fds is ready.
-    //  -1 = errors and errno is set to indicate the error.
-    // nb: Explain in readMe the choice of poll instead of epoll.
+    // Block until at least one monitored fd has an event or error (poll()
+    // fills each pollfd.revents and returns the ready count, or -1 on error).
     errno = 0;
     if (::poll(clients_poll.data(), clients_poll.size(), -1) < 0) {
       if (errno == EINTR) {

@@ -2,6 +2,8 @@
 #include "gui/json_parser.hpp"
 #include <iostream>
 
+// Loads player/UI/item/room textures, item and enemy metadata, and room wall
+// hitboxes from data/world.json.
 void AssetManager::LoadAll(const std::string &jsonPath) {
   JsonValue data;
   try {
@@ -123,6 +125,7 @@ void AssetManager::LoadAll(const std::string &jsonPath) {
   }
 }
 
+// Looks up item metadata by raw id, "item.<id>" prefix, or display name.
 const ItemMeta *AssetManager::getItemMeta(const std::string &idOrName) const {
   auto it = _itemsById.find(idOrName);
   if (it != _itemsById.end())
@@ -159,6 +162,7 @@ AssetManager::getHitboxesForRoom(const std::string &roomId) const {
   return (it != _roomHitboxes.end()) ? it->second : _emptyHitboxes;
 }
 
+// Releases every loaded GPU texture before closing the Raylib window.
 void AssetManager::UnloadAll() {
   for (const auto &[_, tex] : player_textures)
     if (tex.id != 0)
